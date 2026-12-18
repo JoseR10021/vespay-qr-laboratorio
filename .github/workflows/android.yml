@@ -1,0 +1,48 @@
+name: Compilar CobroLab Android
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  laboratorio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Preparar SDK Android 35
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Ejecutar pruebas y compilar
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verificar APK y permisos
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" | tee /tmp/permisos.txt
+          if grep -Eq 'android.permission.(INTERNET|READ_SMS|SEND_SMS|READ_CONTACTS|READ_CALL_LOG)' /tmp/permisos.txt; then
+            echo "Permiso no autorizado" >&2
+            exit 1
+          fi
+          mkdir -p entrega
+          cp "$APK" entrega/CobroLab-0.1.0.apk
+          cp README.md entrega/
+          cd entrega
+          sha256sum CobroLab-0.1.0.apk > SHA256.txt
+      - name: Guardar APK y guía
+        uses: actions/upload-artifact@v4
+        with:
+          name: CobroLab-0.1.0-Android
+          path: entrega/
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,21 @@
+package ve.cobrolab.app;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static ve.cobrolab.app.BankEngine.*;
+
+public class BankEngineTest {
+    private static final String BDV="Recibiste un PagomovilBDV por Bs. 30,00 del 0400-0000000 Ref: 000000000101 en fecha: 18-12-26 hora: 18:16";
+    private static final String BAN="BANESCO REGISTRO: Pago recibido a traves de Pago Movil de LABORATORIO por Bs.123.27 18/12/2026 10:19 REF:000000000102. Para mas inf.";
+    private static final String BAN2="BANESCO REGISTRO: Pago recibido a traves de Pago Movil por Bs.1750.00 el 18/12/2026; 10:46 REF 000000000103.";
+    private static final String MER="Mercantil informa, ha recibido un Tpago por Bs. 1148,00 desde el celular 04000000000. Numero de referencia: 000000000104, el 18/12/2026 a las 07:36 AM";
+    private static final String CAR="Bancaribe Mi Pago: pago recibido por Bs. 125,50. Referencia: 000000000105 el 18/12/2026 10:15";
+    @Test public void bdv(){Payment p=parseIncoming(Bank.BDV,BDV);assertNotNull(p);assertEquals(3000,p.cents);assertEquals("000000000101",p.reference);assertEquals("2026-12-18",p.date);assertEquals("18:16",p.time);}
+    @Test public void banescoBoth(){assertEquals(12327,parseIncoming(Bank.BANESCO,BAN).cents);assertEquals(175000,parseIncoming(Bank.BANESCO,BAN2).cents);}
+    @Test public void mercantil(){Payment p=parseIncoming(Bank.MERCANTIL,MER);assertEquals(114800,p.cents);assertEquals("07:36",p.time);}
+    @Test public void experimentalBancaribe(){assertEquals(12550,parseIncoming(Bank.BANCARIBE,CAR).cents);}
+    @Test public void exactSender(){assertTrue(senderAllowed("2661,2662","2662"));assertFalse(senderAllowed("2662","04242662"));assertFalse(senderAllowed("","22741"));assertFalse(senderAllowed("500","0500"));assertFalse(validSenders("823,*"));}
+    @Test public void invalid(){assertNull(parseIncoming(Bank.BDV,BDV.replace("recibiste","enviaste").replace("Recibiste","Enviaste")));assertNull(parseIncoming(Bank.BDV,BDV+" Clave 123456"));assertNull(parseIncoming(Bank.BDV,BDV.replace("30,00","30,00 rechazado")));assertNull(parseIncoming(Bank.BDV,BDV.replace("18-12-26","31-02-26")));assertNull(parseIncoming(Bank.MERCANTIL,BDV));}
+    @Test public void localeAmounts(){assertEquals(125050,cents("1.250,50"));assertEquals(125050,cents("1,250.50"));assertEquals(125050,cents("1250,50"));assertEquals(-1,cents("1,250,50"));assertEquals(-1,cents("0,00"));}
+    @Test public void receiptAndMatch(){Payment r=parseReceipt(Bank.BDV,"Pago enviado\nMonto: Bs. 30,00\nReferencia: 000000000101\nFecha: 18/12/2026");assertNotNull(r);assertTrue(matches(r,parseIncoming(Bank.BDV,BDV)));assertFalse(matches(entered(Bank.BDV,"30,00","999999000101","18/12/2026"),parseIncoming(Bank.BDV,BDV)));}
+    @Test public void ambiguity(){assertNull(parseReceipt(Bank.BDV,"Bs. 30,00 Bs. 50,00 Ref: 000000000101 Fecha 18/12/2026"));assertNull(parseReceipt(Bank.BDV,"Bs. 30,00 Ref: 000000000101 Ref: 000000000102 Fecha 18/12/2026"));}
+}
