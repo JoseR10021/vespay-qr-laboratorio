@@ -35,19 +35,24 @@ jobs:
           APK=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" | tee /tmp/permisos.txt
-          if grep -Eq 'android.permission.(INTERNET|READ_SMS|SEND_SMS|READ_CONTACTS|READ_CALL_LOG)' /tmp/permisos.txt; then
+          if grep -Eq 'android.permission.(INTERNET|RECEIVE_SMS|READ_SMS|SEND_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|READ_CONTACTS|READ_CALL_LOG|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)' /tmp/permisos.txt; then
             echo "Permiso no autorizado" >&2
             exit 1
           fi
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/manifest.txt
+          if grep -Eq 'android.provider.Telephony.SMS_RECEIVED|android.permission.BIND_NOTIFICATION_LISTENER_SERVICE|android.permission.BIND_ACCESSIBILITY_SERVICE|BankSmsReceiver' /tmp/manifest.txt; then
+            echo "Componente de acceso sensible no autorizado" >&2
+            exit 1
+          fi
           mkdir -p entrega
-          cp "$APK" entrega/CobroLab-0.1.0.apk
+          cp "$APK" entrega/CobroLab-0.2.0.apk
           cp README.md entrega/
           cd entrega
-          sha256sum CobroLab-0.1.0.apk > SHA256.txt
+          sha256sum CobroLab-0.2.0.apk > SHA256.txt
       - name: Guardar APK y guía
         uses: actions/upload-artifact@v4
         with:
-          name: CobroLab-0.1.0-Android
+          name: CobroLab-0.2.0-Android
           path: entrega/
           if-no-files-found: error
           retention-days: 7

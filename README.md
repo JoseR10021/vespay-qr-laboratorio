@@ -1,25 +1,27 @@
 # vespay-qr-laboratorio
 
-Repositorio temporal autorizado para CobroLab. El proyecto VesPay no se desarrolla aquí por ahora.
+Repositorio temporal autorizado para CobroLab, separado de VesPay.
 
-# CobroLab 0.1.0 — Laboratorio Android
+# CobroLab 0.2.0 — Laboratorio Android sin acceso SMS
 
-Prototipo independiente para comparar un comprobante con el SMS de Pago Móvil recibido en el teléfono del comercio. **No confirma abonos bancarios ni inicia o transfiere dinero.** Solo para pruebas voluntarias; no publicar en Google Play sin revisión de su política sobre SMS.
+Esta versión elimina completamente la recepción automática de SMS y no la sustituye por lectura de notificaciones, accesibilidad ni otros permisos de acceso sensible. Se mantiene la comparación voluntaria de textos y el OCR local. **No confirma abonos bancarios ni inicia o transfiere dinero.** Solo para pruebas.
 
 ## Cómo probar
-1. Instalar el APK de laboratorio; confirmar que es el archivo entregado y comprobar su SHA-256 si está disponible. Si Android solicita permiso para instalar una aplicación externa, concederlo exclusivamente al instalador utilizado y revocarlo después.
-2. Elegir el banco receptor. Confirmar con el banco o con un SMS de operación conciliada el remitente real, guardarlo. BDV (2661/2662), Banesco (823) y Mercantil (500) son candidatos, no remitentes autenticados. Para Bancaribe no se precarga el 22741 porque se conoce como canal de envío, no como remitente de recepción; el patrón es experimental.
-3. Activar voluntariamente la recepción de SMS; la app solo procesa nuevos mensajes del remitente configurado, no el historial. No hace falta introducir credenciales.
-4. Recibir un Pago Móvil real de importe pequeño voluntario, comprobarlo en el banco receptor de forma independiente y escoger el comprobante del pagador para lectura OCR local.
-5. Revisar monto, referencia completa y fecha extraídos; corregirlos si es necesario. Pulsar Comparar. Solo si los tres campos coinciden exactamente con un SMS capturado se muestra una corroboración. Una notificación no acredita por sí sola el abono; verificar los movimientos bancarios siempre.
-6. Si el SMS no se reconoce, compártase el diagnóstico anónimo. Para incorporar plantillas, proporcionar un texto anonimizado del SMS y remitente observado, evitando nombres, teléfonos, referencias reales, códigos y credenciales.
-7. Probar también el modo ficticio sin permiso SMS. Los ejemplos no se guardan como capturas reales ni se consideran pagos.
+1. Instalar el APK de laboratorio únicamente si Android lo permite; **mantener Play Protect activado**. Si existe una advertencia de seguridad o bloqueo, detener la instalación y avisar al desarrollador.
+2. Elegir el banco receptor; la lista opcional de remitentes es informativa (no verifica el origen). BDV 2661/2662, Banesco 823 y Mercantil 500 son candidatos. En Bancaribe el remitente está pendiente: su 22741 es un canal de envío, no un remitente confirmado. Plantilla Bancaribe experimental.
+3. Probar primero el ejemplo ficticio con cada banco.
+4. Si el propietario desea probar un pago real, comprobarlo independientemente en el banco receptor.
+5. Elegir la captura del pagador para lectura OCR local. Revisar los campos extraídos y corregirlos si es necesario.
+6. Seleccionar explícitamente el SMS correspondiente al pago desde la app de mensajería. Si permite compartir el texto, elegir CobroLab; de lo contrario, copiarlo y pegarlo a mano. Nunca compartir códigos de seguridad.
+7. Analizar y comparar. Se compara el importe, la fecha y la referencia completa. Una coincidencia de textos compartidos **no confirma el abono ni el origen del mensaje**.
+8. Enviar el diagnóstico anónimo, si se desea. No contiene importes, referencias, números personales ni texto SMS. Para nuevos formatos, facilitar ejemplos anonimizados voluntarios.
+9. Limpiar los datos de la pantalla.
 
 ## Privacidad
-- No se solicita acceso a SMS históricos, envío de SMS, contactos, llamadas, Internet ni ubicación. El OCR ML Kit viene incorporado en el APK.
-- Se descarta el contenido de mensajes fuera del perfil; únicamente se guardan campos de pago reconocidos de forma privada en almacenamiento Android, hasta 50 registros. No hay servidor ni envío automático; la exportación explícita de diagnóstico no contiene importes, referencias o texto.
-- Desactivar la recepción al finalizar, borrar los registros y revocar el permiso SMS desde Ajustes. Los SMS pueden ser falsificados o retrasados, y los formatos pueden cambiar. No se debe utilizar como cobro definitivo en producción.
-- Los datos de prueba incluidos son ficticios.
+- No se solicita acceso a SMS, notificaciones, accesibilidad, contactos, llamadas, Internet ni ubicación. El OCR ML Kit viene incorporado en el APK.
+- Solo se procesa la imagen elegida por el usuario y el texto que el usuario pega o comparte. Se descartan textos compartidos que no se reconocen como un aviso de pago válido. No se guarda ningún historial de pagos ni el texto de un SMS; las preferencias locales guardan solamente el perfil de banco y sus remitentes de referencia.
+- No hay servidor ni envío automático. El formato de un SMS puede ser suplantado, y los formatos cambian. Confirmar los movimientos en el banco antes de entregar un producto o servicio.
+- La automatización de SMS requiere revisión de las políticas de la distribución oficial y autorización; no se intenta eludir la protección del dispositivo.
 
 ## Compilación
-GitHub Actions ejecuta Java 17, Gradle 8.9, Android SDK 35, pruebas unitarias, compilación debug, comprobación de firma y permisos. Para compilar localmente en un entorno Android SDK: `gradle :app:testDebugUnitTest :app:assembleDebug`.
+GitHub Actions ejecuta Java 17, Gradle 8.9, Android SDK 35, pruebas unitarias, compilación debug y verificación de firma, permisos y componentes. Para compilar localmente: `gradle :app:testDebugUnitTest :app:assembleDebug`.
