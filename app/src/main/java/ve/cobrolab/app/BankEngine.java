@@ -33,7 +33,7 @@ public final class BankEngine {
             .replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT)
             .replace('\u00a0',' ').replaceAll("\\s+", " ").trim();
     }
-    private static final String AMOUNT = "((?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+)[.,][0-9]{2})(?![0-9.,])";
+    private static final String AMOUNT = "((?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+)[.,][0-9]{2})(?![0-9]|[.,][0-9])";
     private static final Pattern MONEY = Pattern.compile("(?<![a-z])(?:bs\\.?|ves)\\s*"+AMOUNT);
     private static final Pattern MONEY_LABEL=Pattern.compile("(?<![a-z])(?:monto|importe|total)\\s*:?\\s*"+AMOUNT);
     private static final Pattern REF=Pattern.compile("(?<![a-z])(?:numero\\s+de\\s+referencia|referencia|ref\\.?|numero\\s+de\\s+operacion|nro\\.?\\s+de\\s+operacion)\\s*[:#-]?\\s*([0-9]{6,18})(?![0-9])");
