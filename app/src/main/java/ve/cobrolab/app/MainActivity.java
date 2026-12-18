@@ -21,7 +21,7 @@ public class MainActivity extends Activity {
     private static final int INK=0xff162635, MUTED=0xff4a5d6c, TEAL=0xff075e54, BG=0xfff5f7f9, ORANGE=0xff895707;
     private LinearLayout root;
     private EditText aliases, amount, reference, date, manualSms;
-    private TextView bankNote, verdict, ocrState, smsState;
+    private TextView bankNote, verdict, ocrState, smsState, smsHint;
     private Spinner selector;
     private TextRecognizer recognizer;
     private BankEngine.Bank selected, imageBank;
@@ -38,9 +38,9 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.2",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.3",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
-        root.addView(txt("Importación voluntaria · OCR local",14,MUTED,false));
+        root.addView(txt("OCR local · Copiar y pegar SMS",14,MUTED,false));
         LinearLayout c=card("1. Banco receptor");
         String[] names=Arrays.stream(BankEngine.Bank.values()).map(b->b.label).toArray(String[]::new);
         selector=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
@@ -58,11 +58,12 @@ public class MainActivity extends Activity {
         proof.addView(txt("Referencia completa",13,INK,true));reference=field("Conserva los ceros iniciales",false);reference.setInputType(InputType.TYPE_CLASS_NUMBER);proof.addView(reference);
         proof.addView(txt("Fecha",13,INK,true));date=field("DD/MM/AAAA o AAAA-MM-DD",false);proof.addView(date);
         LinearLayout sms=card("3. Mensaje del banco");
-        sms.addView(txt("Abre el mensaje de pago en tu app de SMS y usa Compartir hacia CobroLab, si está disponible. Si no, copia el mensaje y pégalo aquí. No compartas códigos de seguridad.",14,MUTED,false));
+        smsHint=txt("",14,MUTED,false);sms.addView(smsHint);
+        sms.addView(button("Abrir mensajes SMS",false,()->openMessages()));
+        sms.addView(button("Pegar los datos",false,()->pasteSelectedSms()));
         manualSms=field("Pega solo el mensaje del pago recibido",true);sms.addView(manualSms);
         smsState=txt("Esperando texto seleccionado por ti.",13,MUTED,false);sms.addView(smsState);
-        sms.addView(button("Analizar mensaje",false,()->analyze()));
-        sms.addView(button("Comparar comprobante y mensaje",true,()->compare()));
+        sms.addView(button("Comparar",true,()->compare()));
         verdict=txt("Todavía no hay una comparación.",15,ORANGE,true);verdict.setPadding(dp(4),dp(12),dp(4),dp(3));sms.addView(verdict);
         LinearLayout manual=card("Herramientas de prueba");
         manual.addView(button("Cargar ejemplo ficticio",false,()->demo()));
@@ -75,6 +76,21 @@ public class MainActivity extends Activity {
                 if(b!=selected){selected=b;prefs.edit().putString("bank",b.name()).apply();clear();updateProfile();}
             }
             @Override public void onNothingSelected(AdapterView<?> p){}
+        });
+        android.text.TextWatcher changes=new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){
+                lastCompare=false;verdict.setText("Datos modificados. Presiona Comparar.");updateSmsHint();
+            }
+            @Override public void afterTextChanged(android.text.Editable e){}
+        };
+        amount.addTextChangedListener(changes);reference.addTextChangedListener(changes);date.addTextChangedListener(changes);
+        manualSms.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){
+                lastCompare=false;verdict.setText("Mensaje modificado. Presiona Comparar.");smsState.setText("Texto seleccionado por ti, pendiente de análisis.");
+            }
+            @Override public void afterTextChanged(android.text.Editable e){}
         });
         updateProfile();receiveShared(getIntent());
     }
@@ -103,10 +119,11 @@ public class MainActivity extends Activity {
     private void updateProfile(){
         aliases.setText(prefs.getString("senders_"+selected.name(),selected.candidateSenders));
         bankNote.setText(selected==BankEngine.Bank.BANCARIBE?"Bancaribe: plantilla experimental. El remitente real está pendiente de verificar.":"Remitentes candidatos, editables. No son una verificación de identidad.");
+        updateSmsHint();
     }
     private void saveAliases(){
         String s=aliases.getText().toString().trim();if(!s.isEmpty()&&!BankEngine.validSenders(s)){Toast.makeText(this,"Usa remitentes exactos, separados por comas.",Toast.LENGTH_LONG).show();return;}
-        prefs.edit().putString("senders_"+selected.name(),s).apply();Toast.makeText(this,"Perfil guardado en este teléfono.",Toast.LENGTH_SHORT).show();
+        prefs.edit().putString("senders_"+selected.name(),s).apply();updateSmsHint();Toast.makeText(this,"Perfil guardado en este teléfono.",Toast.LENGTH_SHORT).show();
     }
     private void pick(){
         imageBank=selected;
@@ -137,30 +154,62 @@ public class MainActivity extends Activity {
         smsState.setText("Esperando texto seleccionado por ti.");verdict.setText("Todavía no hay una comparación.");
     }
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receiveShared(intent);}
+    private void updateSmsHint(){
+        if(smsHint==null||reference==null)return;
+        String ref=reference.getText().toString().trim();
+        String senders=prefs.getString("senders_"+selected.name(),selected.candidateSenders);
+        String hint="Busca en Mensajes el aviso que recibiste de "+selected.label+".";
+        if(!senders.isEmpty())hint+=" Remitentes de referencia: "+senders+".";
+        if(ref.matches("[0-9]{6,18}"))hint+=" Busca la referencia "+ref+".";
+        smsHint.setText(hint+" Copia solo el mensaje de pago, regresa y toca Pegar los datos. No copies claves ni códigos de seguridad.");
+    }
+    private void openMessages(){
+        // Opens the user's messaging app; does not query SMS, send messages or inspect its UI.
+        try{
+            Intent launch=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MESSAGING);
+            startActivity(launch);
+        }catch(ActivityNotFoundException|SecurityException e){
+            Toast.makeText(this,"Abre la app Mensajes de tu teléfono, copia el aviso y regresa a CobroLab.",Toast.LENGTH_LONG).show();
+        }
+    }
+    private void pasteSelectedSms(){
+        // Clipboard access is limited to this explicit user action while the app is in the foreground.
+        ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+        ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
+        if(clip==null||clip.getItemCount()!=1){rejectImport("No hay un mensaje de texto único copiado. Abre Mensajes y copia el aviso del pago.");return;}
+        CharSequence value=clip.getItemAt(0).getText();
+        importSelectedSms(value);
+    }
     private void receiveShared(Intent intent){
         if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction())||!"text/plain".equals(intent.getType()))return;
         CharSequence shared=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
-        // Keep only user-selected content in memory. Never access notification/SMS services.
         setIntent(new Intent(this,MainActivity.class));
-        if(shared==null||shared.length()==0||shared.length()>800){smsState.setText("Texto no disponible o demasiado largo. Selecciona solo el SMS del pago.");return;}
-        String value=shared.toString();
-        if(BankEngine.parseIncoming(selected,value)==null){
-            for(BankEngine.Bank b:BankEngine.Bank.values())if(BankEngine.parseIncoming(b,value)!=null){
-                if(b!=selected){selected=b;prefs.edit().putString("bank",b.name()).apply();selector.setSelection(b.ordinal());clear();updateProfile();}
-                break;
-            }
+        importSelectedSms(shared);
+    }
+    private void rejectImport(String reason){
+        manualSms.setText("");demoMode=false;lastCompare=false;
+        smsState.setText(reason);verdict.setText("No hay un mensaje válido para comparar.");
+    }
+    private void importSelectedSms(CharSequence chosen){
+        if(chosen==null||chosen.length()==0||chosen.length()>800){
+            rejectImport("Texto vacío o demasiado largo. Copia solamente el SMS de un pago recibido.");return;
         }
-        // Reject unrelated or security-code content without displaying or persisting it.
+        String value=chosen.toString();
         if(BankEngine.parseIncoming(selected,value)==null){
-            smsState.setText("El texto compartido no corresponde al formato de un pago recibido reconocido. No se guardó ni se mostró.");return;
+            for(BankEngine.Bank b:BankEngine.Bank.values()){
+                if(b!=selected&&BankEngine.parseIncoming(b,value)!=null){
+                    rejectImport("Este aviso corresponde a "+b.label+", no al banco seleccionado. Revisa el banco y vuelve a pegar el mensaje.");return;
+                }
+            }
+            rejectImport("El texto no corresponde a un aviso de pago válido reconocido. No se guardó ni se mostró.");return;
         }
         manualSms.setText(value);demoMode=false;lastCompare=false;
-        verdict.setText("Mensaje compartido por el usuario. Compara los datos del comprobante.");analyze();
+        analyze();verdict.setText("Mensaje preparado. Presiona Comparar.");
     }
     private BankEngine.Payment analyze(){
         BankEngine.Payment p=BankEngine.parseIncoming(selected,manualSms.getText().toString());
         if(p==null){smsState.setText("Formato no reconocido como pago recibido. No confirmado.");return null;}
-        smsState.setText("Texto reconocido: Bs. "+p.amount()+" · Ref. ••••"+p.reference.substring(Math.max(0,p.reference.length()-4))+" · "+p.date);
+        smsState.setText("Texto reconocido: Bs. "+p.amount()+" · Ref. ••••"+p.reference.substring(Math.max(0,p.reference.length()-4))+" · "+p.date+" "+p.time);
         return p;
     }
     private void compare(){
@@ -186,7 +235,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.2.0 — diagnóstico manual\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.3.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
