@@ -49,7 +49,8 @@ final class ResultSummary {
         }
     }
     static ResultSummary from(BankEngine.Comparison comparison){return new ResultSummary(comparison);}
+    String verdictLabel(){return tone==Tone.FULL?"¡Cuadró!":tone==Tone.MISMATCH?"¡Ojo! No cuadra":"Comparación incompleta";}
     String heading(){return score.percent+" % de similitud";}
     String explanation(){return score.matches+" de "+score.total+" criterios coinciden plenamente";}
-    static final String WARNING="La coincidencia de los datos no garantiza que el dinero esté abonado en tu cuenta bancaria. Consulta los movimientos de tu cuenta para confirmar la recepción.";
+    static final String WARNING="CuadraYA solo compara los datos del capture con el SMS recibido en tu teléfono. La coincidencia no garantiza el abono. Consulta los movimientos de tu cuenta en tu banca para confirmar la recepción.";
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="cuadraya_azul_tinta">#1B365D</color>
+    <color name="cuadraya_mostaza">#D99B26</color>
+    <color name="cuadraya_blanco_hueso">#FAF9F5</color>
+    <color name="cuadraya_papel_claro">#F3F1EC</color>
+    <color name="cuadraya_texto_oscuro">#162235</color>
+    <color name="cuadraya_verde_oliva">#3B6E52</color>
+    <color name="cuadraya_terracota_alerta">#C85A32</color>
+</resources>

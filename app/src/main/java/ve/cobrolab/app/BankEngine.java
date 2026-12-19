@@ -9,9 +9,41 @@ import java.util.regex.*;
 public final class BankEngine {
     private BankEngine() {}
     public enum Bank {
-        BDV("Banco de Venezuela"), BANESCO("Banesco"), MERCANTIL("Mercantil"), BANCARIBE("Bancaribe");
-        public final String label;
-        Bank(String label) { this.label=label; }
+        BDV("0102","Banco de Venezuela","bdv","bdvapp","pagomovilbdv"),
+        BVC("0104","Banco Venezolano de Crédito","venezolano de credito","bvc"),
+        MERCANTIL("0105","Mercantil","banco mercantil","mercantilmovil"),
+        PROVINCIAL("0108","Provincial","bbva provincial","banco provincial"),
+        BANCARIBE("0114","Bancaribe","banco del caribe","bancaribemovil"),
+        EXTERIOR("0115","Banco Exterior"),
+        CARONI("0128","Banco Caroní","caroni"),
+        BANESCO("0134","Banesco","banescomovil"),
+        SOFITASA("0137","Sofitasa","banco sofitasa"),
+        PLAZA("0138","Banco Plaza","bancoplaza"),
+        BANGENTE("0146","Bangente","banco de la gente emprendedora"),
+        BFC("0151","Banco Fondo Común","fondo comun","bfc"),
+        CIEN("0156","100% Banco","100%banco"),
+        DELSUR("0157","DelSur","del sur","banco del sur","banco delsur"),
+        TESORO("0163","Banco del Tesoro","banco tesoro"),
+        AGRICOLA("0166","Banco Agrícola de Venezuela","banco agricola","bav"),
+        BANCRECER("0168","Bancrecer"),
+        R4("0169","R4 Banco Microfinanciero","r4","mi banco","mibanco"),
+        ACTIVO("0171","Banco Activo","bancoactivo"),
+        BANCAMIGA("0172","Bancamiga"),
+        BID("0173","Banco Internacional de Desarrollo"),
+        BANPLUS("0174","Banplus"),
+        BDT("0175","Banco Digital de los Trabajadores","bdt","banco bicentenario","bicentenario"),
+        BANFANB("0177","BANFANB","banco de la fuerza armada nacional bolivariana"),
+        N58("0178","N58 Banco Digital","n58"),
+        BNC("0191","BNC","banco nacional de credito"),
+        IMCP("0601","Instituto Municipal de Crédito Popular","imcp");
+        public final String code,label;
+        final List<String> aliases;
+        Bank(String code,String label,String... extra){
+            this.code=code;this.label=label;
+            List<String> names=new ArrayList<>();names.add(normalized(label));names.addAll(Arrays.asList(extra));
+            this.aliases=Collections.unmodifiableList(names);
+        }
+        public String displayName(){return code+" · "+label;}
     }
     public static final class Payment {
         public final Bank bank;
@@ -104,12 +136,26 @@ public final class BankEngine {
                 incoming=t.contains("bancaribe")&&(t.contains("mi pago")||t.contains("mipago")||t.contains("pago movil"))
                     &&(t.contains("pago recibido")||t.contains("ha recibido")||t.contains("recibiste")||t.contains("recibio"));
                 break;
+            default:
+                incoming=genericIncoming(bank,t);
+                break;
         }
         if(!incoming) return null;
         long c=cents(unique(MONEY,t)); String r=unique(REF,t),d=date(t), tm=time(t);
         if(c<=0||r==null||d==null||tm==null)return null;
-        if(bank!=Bank.BANCARIBE&&r.length()!=12)return null;
+        if((bank==Bank.BDV||bank==Bank.BANESCO||bank==Bank.MERCANTIL)&&r.length()!=12)return null;
+        if(normalizePhone(r)!=null)return null;
         return new Payment(bank,c,r,d,tm,smsPayerPhone(bank,t));
+    }
+    // Conservative fallback for newly catalogued banks. Do not assign bank
+    // identity from the merchant's selection or a payer-bank mention.
+    private static boolean genericIncoming(Bank bank,String t){
+        for(String alias:bank.aliases){
+            String header="^"+Pattern.quote(alias)+"(?: banco universal| banco microfinanciero)?(?:\\s*[:.-]\\s*|\\s+informa[:,]?\\s+|\\s+)";
+            String positive="(?:pago\\s+m[o]vil\\s+recibido|pago recibido\\s+(?:a traves de|por)\\s+pago movil|(?:ha recibido|recibiste|recibio)\\s+(?:un\\s+)?pago movil)\\b";
+            if(Pattern.compile(header+positive).matcher(t).find())return true;
+        }
+        return false;
     }
     public static Payment parseReceipt(Bank bank,String raw) {
         String t=normalized(raw);
@@ -165,25 +211,12 @@ public final class BankEngine {
         public boolean allMatch(){for(Check c:checks)if(c.status!=Status.MATCH)return false;return true;}
     }
     // Recognize names only. A logo without readable text or an ambiguous bank remains unknown.
-    private static final String[][] BANK_NAMES={
-        {"Banco de Venezuela","banco de venezuela","bdv","bdvapp","pagomovilbdv"},
-        {"Banesco","banesco","banescomovil"}, {"Mercantil","mercantil","mercantilmovil"}, {"Bancaribe","bancaribe","banco del caribe","bancaribemovil"},
-        {"Provincial","bbva provincial","banco provincial","provincial"},
-        {"BNC","banco nacional de credito","bnc"},
-        {"Banco Digital de los Trabajadores","banco digital de los trabajadores","bdt","banco bicentenario","bicentenario"},
-        {"Bancamiga","bancamiga"},
-        {"Banco Exterior","banco exterior"}, {"Banco Fondo Común","banco fondo comun","bfc"},
-        {"Banco Plaza","banco plaza","bancoplaza"}, {"Banco Venezolano de Crédito","banco venezolano de credito"},
-        {"Banfanb","banfanb"}, {"Banco del Tesoro","banco del tesoro"},
-        {"Banco Activo","banco activo"}, {"Mi Banco","mi banco"}, {"100%Banco","100% banco","100%banco"},
-        {"Banplus","banplus"}, {"Sofitasa","sofitasa"}, {"Banco Caroní","banco caroni"}
-    };
     static String bankName(String raw){
         String t=normalized(raw), found=null;
-        for(String[] group:BANK_NAMES)for(int i=1;i<group.length;i++){
-            if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(group[i])+"(?![a-z0-9])").matcher(t).find()){
-                if(found!=null&&!found.equals(group[0]))return null;
-                found=group[0];break;
+        for(Bank bank:Bank.values())for(String alias:bank.aliases){
+            if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(alias)+"(?![a-z0-9])").matcher(t).find()){
+                if(found!=null&&!found.equals(bank.label))return null;
+                found=bank.label;break;
             }
         }
         return found;
@@ -196,7 +229,7 @@ public final class BankEngine {
         if(t.length()<=100&&t.matches("(?:banco|banca)\\s+[a-z][a-z .,-]{2,}")&&!t.contains(" / ")
                 &&!Pattern.compile("\\b(?:destino|receptor|beneficiario|emisor|origen|pagador|monto|referencia|fecha|hora|telefono|celular|clave|otp)\\b").matcher(t).find()){
             // Avoid preserving ambiguous rows naming more than one known bank.
-            for(String[] group:BANK_NAMES)for(int j=1;j<group.length;j++)if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(group[j])+"(?![a-z0-9])").matcher(t).find())return null;
+            for(Bank bank:Bank.values())for(String alias:bank.aliases)if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(alias)+"(?![a-z0-9])").matcher(t).find())return null;
             return t.toUpperCase(Locale.ROOT);
         }
         return null;
@@ -219,7 +252,7 @@ public final class BankEngine {
         return p.matches("04[0-9*]{9}")&&p.indexOf('*')>=0?p:null;
     }
     static String smsPayerPhone(Bank bank,String t){
-        String prefix=bank==Bank.BDV?"\\bdel\\s+":bank==Bank.MERCANTIL?"\\bdesde\\s+el\\s+celular\\s+":"\\b"+PAYER_LABEL+"\\s*[:=-]?\\s*";
+        String prefix=bank==Bank.BDV?"\\bdel\\s+":bank==Bank.MERCANTIL?"\\bdesde\\s+el\\s+celular\\s+":"\\b(?:"+PAYER_LABEL+"|desde\\s+el\\s+celular)\\s*[:=-]?\\s*";
         return normalizePayerPhone(unique(Pattern.compile(prefix+PHONE_VALUE),t));
     }
     /**
@@ -319,8 +352,8 @@ public final class BankEngine {
         return found;
     }
     private static String headerBankName(String line){
-        for(String[] group:BANK_NAMES)for(int j=1;j<group.length;j++){
-            if(line.matches(Pattern.quote(group[j])+"(?: banco universal(?: s[ .]*a[ .]*c[ .]*a[ .]*)?)?"))return group[0];
+        for(Bank bank:Bank.values())for(String alias:bank.aliases){
+            if(line.matches(Pattern.quote(alias)+"(?: banco universal(?: s[ .]*a[ .]*c[ .]*a[ .]*)?)?"))return bank.label;
         }
         // Uncatalogued bank names are informational only, and only if explicitly named Banco/Banca.
         return receiptBankName(line.matches("(?:banco|banca)\\s+.*")?line:"");

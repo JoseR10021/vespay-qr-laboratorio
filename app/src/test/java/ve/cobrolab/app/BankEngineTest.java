@@ -67,4 +67,42 @@ public class BankEngineTest {
         Receipt r=parseReceiptDetails("Bancaribe\nMonto: Bs. 12,34\nReferencia: 00123456\nFecha: 08/12/2026\nCelular de origen: 04120000000");
         assertEquals("00123456",r.reference);assertEquals("04120000000",r.payerPhone);
     }
+    @Test public void allCatalogBanksHaveUniqueCodesAndRecognizableNames(){
+        java.util.Set<String> codes=new java.util.HashSet<>();
+        for(Bank b:Bank.values()){
+            assertTrue(b.code.matches("[0-9]{4}"));
+            assertTrue(codes.add(b.code));
+            assertEquals(b.label,bankName(b.label));
+            assertTrue(b.displayName().startsWith(b.code+" · "));
+        }
+        assertEquals(27,codes.size());
+        assertFalse(codes.contains("0001")); // central bank is not a consumer receiving bank
+        assertEquals("R4 Banco Microfinanciero",bankName("Mi Banco"));
+        assertEquals("Banco Digital de los Trabajadores",bankName("Banco Bicentenario"));
+        assertEquals("N58 Banco Digital",bankName("N58"));
+        assertEquals("Banco Internacional de Desarrollo",bankName("Banco Internacional de Desarrollo"));
+    }
+    // Synthetic fallback format, not a claim about a real bank's SMS.
+    @Test public void genericFormatRequiresExplicitReceivingBankAndIncomingPayment(){
+        for(Bank bank:Bank.values()){
+            if(bank==Bank.BDV||bank==Bank.BANESCO||bank==Bank.MERCANTIL||bank==Bank.BANCARIBE)continue;
+            String message=bank.label+": Pago móvil recibido por Bs. 155,40 el 19/12/2026 10:15 Referencia: 00123456 Celular de origen: 04000000000";
+            Payment p=parseIncoming(bank,message);
+            assertNotNull(bank.label,p);assertEquals(bank,p.bank);assertEquals("00123456",p.reference);
+            assertEquals("04000000000",p.payerPhone);
+            for(Bank other:Bank.values())if(other!=bank)assertNull(other.label,parseIncoming(other,message));
+            assertNull(parseIncoming(bank,message.replace("recibido","enviado")));
+            assertNull(parseIncoming(bank,message.replace(bank.label+": ","")));
+            assertNull(parseIncoming(bank,message.replace("00123456","04000000000")));
+            assertNull(parseIncoming(bank,message+" Clave 123456"));
+            assertNull(parseIncoming(bank,message+" pendiente"));
+            Receipt r=new Receipt(15540,"00123456","2026-12-19","10:15",bank.label,"Banesco","04000000000");
+            assertTrue(compareDetails(r,p).allMatch());
+        }
+    }
+    @Test public void genericDoesNotUsePayerBankOrMerchantSelectionAsIdentity(){
+        assertNull(parseIncoming(Bank.BDT,"Pago móvil recibido desde Banco Digital de los Trabajadores por Bs. 155,40 el 19/12/2026 10:15 Referencia: 00123456"));
+        assertNull(parseIncoming(Bank.R4,"R4: No recibió un pago móvil por Bs. 155,40 el 19/12/2026 10:15 Referencia: 00123456"));
+        assertNull(parseIncoming(Bank.R4,"R4: Pago móvil recibido por Bs. 155,40 el 19/12/2026 10:15 Referencia: 00123456 Ref: 00999999"));
+    }
 }

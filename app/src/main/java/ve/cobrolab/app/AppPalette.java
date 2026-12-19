@@ -1,14 +1,14 @@
 package ve.cobrolab.app;
 
-/** Shared visual identity for the regular screens and the dark comparison panel. */
+/** CuadraYA supplied brand palette; accessible derived tones for contrast. */
 final class AppPalette {
     private AppPalette(){}
-    static final int INK=0xff29232a, MUTED=0xff655c62, BRAND=0xff37263f,
-        BG=0xfff5efe5, PAPER=0xfffffdf8, LINE=0xffd9cfc5, SECONDARY=0xfff0e5d7,
-        ACCENT=0xff8b758e, NOTICE=MUTED, MATCH=0xff326246, DIFFERENT=0xffa13739,
-        DISABLED=0xffe6dfd5, DISABLED_INK=0xff80776c;
-    // The result uses the same aubergine as the primary controls and the same
-    // warm ivory as the regular surface. Green/red are reserved for match status.
-    static final int RESULT_MUTED=0xffe2d5dd, RESULT_LINE=0xff69566e,
-        RESULT_MATCH=0xffb5d7ba, RESULT_DIFFERENT=0xfff2bdbd, RESULT_UNCERTAIN=RESULT_MUTED;
+    static final int INK=0xff162235, MUTED=0xff526071, BRAND=0xff1b365d,
+        BG=0xfff3f1ec, PAPER=0xfffaf9f5, LINE=0xffd5d8db, SECONDARY=0xffe7e9e9,
+        ACCENT=0xffd99b26, NOTICE=MUTED, MATCH=0xff3b6e52, DIFFERENT=0xffc85a32,
+        DISABLED=0xffe5e3de, DISABLED_INK=0xff666d75, SMS_SURFACE=0xfff6e5bb;
+    // Keep official colors for the surfaces and semantic accents; on dark
+    // navy use their lighter tints for readable status labels.
+    static final int RESULT_MUTED=0xffd7e1eb, RESULT_LINE=0xff536983,
+        RESULT_MATCH=0xffb7d9c4, RESULT_DIFFERENT=0xffffc2aa, RESULT_UNCERTAIN=RESULT_MUTED;
 }

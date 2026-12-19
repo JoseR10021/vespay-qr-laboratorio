@@ -19,14 +19,13 @@ import android.widget.*;
 import com.google.mlkit.vision.common.InputImage;
 import com.google.mlkit.vision.text.*;
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
-import java.time.LocalDate;
 import java.util.*;
 
 import static ve.cobrolab.app.AppPalette.*;
 
 public class MainActivity extends Activity {
     private static final int PICK_IMAGE=20, TAKE_PHOTO=21;
-    private LinearLayout root, resultRows, proofFields, bankStep, proofStep, smsStep, toolsStep, toolsContent;
+    private LinearLayout root, resultRows, proofFields, bankStep, proofStep, smsStep;
     private ScrollView pageScroll;
     private final TextView[] stepNames=new TextView[3];
     private final View[] stepRules=new View[3];
@@ -45,7 +44,7 @@ public class MainActivity extends Activity {
     private Spinner selector;
     private TextRecognizer recognizer;
     private BankEngine.Bank selected, imageBank;
-    private boolean ocrParsed=false, demoMode=false, lastCompare=false, receiptBlocked=false, ocrBusy=false, pendingAutoCompare=false;
+    private boolean receiptBlocked=false, ocrBusy=false, pendingAutoCompare=false;
     private File pendingPhoto;
     private int imageSequence=0, cameraImageSequence=-1;
     private Dialog photoReviewDialog, whatsappChoiceDialog;
@@ -72,11 +71,19 @@ public class MainActivity extends Activity {
         buildBrandHeader();
         LinearLayout c=card("Banco receptor");bankStep=c;
         c.addView(txt("El banco en el cual vas a recibir es:",15,MUTED,false));
-        String[] names=Arrays.stream(BankEngine.Bank.values()).map(b->b.label).toArray(String[]::new);
-        selector=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);selector.setAdapter(a);
+        String[] names=Arrays.stream(BankEngine.Bank.values()).map(BankEngine.Bank::displayName).toArray(String[]::new);
+        selector=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<String>(this,android.R.layout.simple_spinner_item,names){
+            private TextView bankText(int position,boolean dropDown){
+                TextView view=txt(getItem(position),15,INK,!dropDown);
+                view.setPadding(dp(10),dp(13),dp(10),dp(13));
+                view.setMinHeight(dp(48));view.setGravity(Gravity.CENTER_VERTICAL);return view;
+            }
+            @Override public View getView(int position,View convertView,android.view.ViewGroup parent){return bankText(position,false);}
+            @Override public View getDropDownView(int position,View convertView,android.view.ViewGroup parent){return bankText(position,true);}
+        };
+        selector.setAdapter(a);selector.setPopupBackgroundDrawable(shape(PAPER,LINE));
         selector.setBackgroundTintList(android.content.res.ColorStateList.valueOf(BRAND));
-        selector.setSelection(selected.ordinal());c.addView(selector,new LinearLayout.LayoutParams(-1,dp(56)));
+        selector.setSelection(selected.ordinal());c.addView(selector,new LinearLayout.LayoutParams(-1,-2));selector.setMinimumHeight(dp(56));
         bankNote=txt("",13,MUTED,false);c.addView(bankNote);
         c.addView(button("Continuar (comprobante)",true,()->showStep(2)));
         LinearLayout proof=card("Comprobante del cliente");proofStep=proof;
@@ -85,21 +92,21 @@ public class MainActivity extends Activity {
         proof.addView(photo);
         LinearLayout sources=new LinearLayout(this);sources.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams sourcesParams=new LinearLayout.LayoutParams(-1,-2);sourcesParams.topMargin=dp(7);
-        Button gallery=button("Importar imagen",false,()->pick());
+        Button gallery=button("Subir capture",false,()->pick());
         Button whatsapp=button("Buscar imagen de WhatsApp",false,()->chooseWhatsApp());
         gallery.setMinHeight(dp(58));whatsapp.setMinHeight(dp(58));
         gallery.setSingleLine(false);whatsapp.setSingleLine(false);
         LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1f);left.rightMargin=dp(5);
         LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1f);right.leftMargin=dp(5);
         sources.addView(gallery,left);sources.addView(whatsapp,right);proof.addView(sources,sourcesParams);
-        TextView shareHint=txt("También puedes abrir WhatsApp o tu álbum, elegir la imagen y tocar Compartir → CuadraVE. Los datos se extraen automáticamente.",13,MUTED,false);
+        TextView shareHint=txt("También puedes abrir WhatsApp o tu álbum, elegir la imagen y tocar Compartir → CuadraYA. Los datos se extraen automáticamente.",13,MUTED,false);
         String shareText=shareHint.getText().toString();
         android.text.SpannableString emphasis=new android.text.SpannableString(shareText);
-        String action="Compartir → CuadraVE";
+        String action="Compartir → CuadraYA";
         int actionAt=shareText.indexOf(action);
         emphasis.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),actionAt,actionAt+action.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         shareHint.setText(emphasis);shareHint.setPadding(0,dp(9),0,dp(9));proof.addView(shareHint);
-        ocrState=txt("Selecciona o fotografía el comprobante.",13,MUTED,false);proof.addView(ocrState);
+        ocrState=txt("Selecciona o fotografía el capture del pago.",13,MUTED,false);proof.addView(ocrState);
         imageStepButton=button("Ver comprobante (imagen capturada)",false,()->showViewer());proof.addView(imageStepButton);
         TextView extracted=txt("Datos extraídos · solo lectura",15,INK,true);extracted.setPadding(0,dp(9),0,dp(5));proof.addView(extracted);
         proofFields=new LinearLayout(this);proofFields.setOrientation(LinearLayout.VERTICAL);proof.addView(proofFields);
@@ -119,26 +126,16 @@ public class MainActivity extends Activity {
         pasteButton=button("Pegar mensaje copiado",false,()->pasteSelectedSms());sms.addView(pasteButton);
         TextView rawLabel=txt("Mensaje recibido · solo lectura",14,INK,true);rawLabel.setPadding(0,dp(10),0,dp(4));sms.addView(rawLabel);
         manualSms=txt("",14,INK,false);manualSms.setHint("Aquí aparecerá el SMS copiado.");manualSms.setHintTextColor(MUTED);
-        manualSms.setBackground(shape(BG,LINE));manualSms.setPadding(dp(12),dp(10),dp(12),dp(10));manualSms.setMinHeight(dp(74));manualSms.setMaxHeight(dp(180));
+        manualSms.setBackground(shape(SMS_SURFACE,ACCENT));manualSms.setPadding(dp(12),dp(10),dp(12),dp(10));manualSms.setMinHeight(dp(74));manualSms.setMaxHeight(dp(180));
         manualSms.setVerticalScrollBarEnabled(true);manualSms.setMovementMethod(new android.text.method.ScrollingMovementMethod());
         sms.addView(manualSms,new LinearLayout.LayoutParams(-1,-2));
-        smsState=txt("Esperando texto seleccionado por ti.",13,MUTED,false);sms.addView(smsState);
+        smsState=txt("Sin SMS para comparar. Busca el mensaje del banco y pega el texto.",13,MUTED,false);sms.addView(smsState);
         verdict=txt("Todavía no hay una comparación.",15,NOTICE,true);verdict.setPadding(dp(4),dp(12),dp(4),dp(3));sms.addView(verdict);
         resultRows=new LinearLayout(this);resultRows.setOrientation(LinearLayout.VERTICAL);sms.addView(resultRows);
         imageResultButton=button("Ver comprobante (imagen) y comparación",false,()->showViewer());sms.addView(imageResultButton);
         sms.addView(button("Volver atrás (comprobante)",false,()->showStep(2)));
-        sms.addView(button("Nueva comparación",true,()->{clear();showStep(1);}));
-        LinearLayout manual=card("Herramientas de prueba");toolsStep=manual;
-        toolsContent=new LinearLayout(this);toolsContent.setOrientation(LinearLayout.VERTICAL);
-        toolsContent.setVisibility(View.GONE);
-        Button toolsToggle=button("Mostrar opciones",false,()->{
-            boolean visible=toolsContent.getVisibility()!=View.VISIBLE;toolsContent.setVisibility(visible?View.VISIBLE:View.GONE);
-            ((Button)toolsStep.getChildAt(1)).setText(visible?"Ocultar opciones":"Mostrar opciones");
-        });manual.addView(toolsToggle);manual.addView(toolsContent);
-        toolsContent.addView(button("Cargar ejemplo ficticio",false,()->demo()));
-        toolsContent.addView(button("Limpiar datos de la pantalla",false,()->{clear();showStep(1);}));
-        toolsContent.addView(button("Compartir diagnóstico sin datos bancarios",false,()->shareReport()));
-        sms.addView(txt("CuadraVE no lee SMS en segundo plano.",12,MUTED,false));
+        sms.addView(button("Listo / Nueva comparación",true,()->{clear();showStep(1);}));
+        sms.addView(txt("CuadraYA no lee SMS en segundo plano.",12,MUTED,false));
         selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){
                 BankEngine.Bank b=BankEngine.Bank.values()[pos];
@@ -146,12 +143,40 @@ public class MainActivity extends Activity {
             }
             @Override public void onNothingSelected(AdapterView<?> p){}
         });
-        updateProfile();searchActionState(false);refreshViewerButtons();showStep(1);receiveShared(getIntent());
+        updateProfile();searchActionState(false);refreshViewerButtons();showStep(1);welcomeOrReceive(getIntent());
+    }
+    private Dialog welcomeDialog;
+    private void welcomeOrReceive(Intent intent){
+        if(prefs.getBoolean("welcome_accepted_v1",false)){receiveShared(intent);return;}
+        if(welcomeDialog!=null&&welcomeDialog.isShowing())return;
+        Dialog dialog=new Dialog(this);welcomeDialog=dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(false);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(shape(PAPER,0)); panel.setPadding(dp(23),dp(22),dp(23),dp(22));
+        panel.addView(txt("Bienvenido a CuadraYA",24,BRAND,true));
+        TextView intro=txt("Compara el capture con tu SMS al toque.",16,INK,true);intro.setPadding(0,dp(9),0,dp(13));panel.addView(intro);
+        panel.addView(txt("CuadraYA lee el capture de Pago Móvil con OCR y compara los datos visibles con el SMS bancario que tú copies o compartas.",15,INK,false));
+        String[] points={
+            "No somos un banco ni tenemos conexión con entidades bancarias.",
+            "La coincidencia no garantiza que los fondos estén acreditados en tu cuenta.",
+            "La lectura ocurre en tu teléfono. No guardamos ni enviamos tus datos bancarios a terceros."
+        };
+        for(String point:points){TextView item=txt("•  "+point,15,INK,false);item.setPadding(0,dp(12),0,0);panel.addView(item);}
+        TextView note=txt("La verificación definitiva del saldo es responsabilidad del comercio a través de su banca.",14,MUTED,false);
+        note.setPadding(0,dp(14),0,dp(12));panel.addView(note);
+        panel.addView(button("Entendido, empezar",true,()->{
+            prefs.edit().putBoolean("welcome_accepted_v1",true).apply();
+            dialog.dismiss();receiveShared(getIntent());
+        }));
+        scroll.addView(panel);dialog.setContentView(scroll);dialog.setCancelable(false);
+        dialog.setOnDismissListener(d->{if(welcomeDialog==dialog)welcomeDialog=null;});
+        dialog.show();Window window=dialog.getWindow();
+        if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(26),dp(460)),-2);}
     }
     private void showStep(int step){
         currentStep=step;
         bankStep.setVisibility(step==1?View.VISIBLE:View.GONE);
-        toolsStep.setVisibility(step==1?View.VISIBLE:View.GONE);
         proofStep.setVisibility(step==2?View.VISIBLE:View.GONE);
         smsStep.setVisibility(step==3?View.VISIBLE:View.GONE);
         updateStepTrack(step);
@@ -168,7 +193,7 @@ public class MainActivity extends Activity {
         if(continueSmsButton!=null)continueSmsButton.setEnabled(!ocrBusy&&!receiptBlocked&&currentReceipt!=null&&BankEngine.searchReference(currentReceipt.reference)!=null);
     }
     private void invalidateComparison(){
-        lastCompare=false;comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(NOTICE);}
+        comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(NOTICE);}
         if(resultRows!=null)resultRows.removeAllViews();refreshViewerButtons();dismissViewer();
     }
     private void goToSmsStep(){
@@ -198,13 +223,13 @@ public class MainActivity extends Activity {
         GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(8));if(stroke!=0)d.setStroke(dp(1),stroke);return d;
     }
     private void buildBrandHeader(){
-        LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.HORIZONTAL);brand.setGravity(Gravity.CENTER_VERTICAL);
-        ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_cuadrave);mark.setContentDescription(null);
+        LinearLayout brand=new LinearLayout(this);brand.setOrientation(LinearLayout.HORIZONTAL);brand.setGravity(Gravity.CENTER_VERTICAL);brand.setBackground(shape(BRAND,0));brand.setPadding(dp(13),dp(14),dp(13),dp(14));
+        ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.ic_cuadraya);mark.setContentDescription(null);
         brand.addView(mark,new LinearLayout.LayoutParams(dp(46),dp(46)));
         LinearLayout wording=new LinearLayout(this);wording.setOrientation(LinearLayout.VERTICAL);
         wording.setPadding(dp(12),0,0,0);
-        TextView wordmark=txt("CuadraVE",27,BRAND,true);wordmark.setIncludeFontPadding(false);wordmark.setLetterSpacing(-0.035f);
-        wording.addView(wordmark);wording.addView(txt("Compara comprobantes y SMS",12,MUTED,false));
+        TextView wordmark=txt("CuadraYA",27,PAPER,true);wordmark.setIncludeFontPadding(false);wordmark.setLetterSpacing(-0.035f);
+        wording.addView(wordmark);wording.addView(txt("Compara el capture con tu SMS al toque.",12,PAPER,false));
         brand.addView(wording,new LinearLayout.LayoutParams(0,-2,1f));
         root.addView(brand,new LinearLayout.LayoutParams(-1,-2));
         stepTrack=new LinearLayout(this);stepTrack.setOrientation(LinearLayout.HORIZONTAL);
@@ -250,7 +275,7 @@ public class MainActivity extends Activity {
         row.addView(value,new LinearLayout.LayoutParams(0,-2,1.25f));return value;
     }
     private void styleButton(Button b,boolean primary){
-        int foreground=primary?Color.WHITE:BRAND;
+        int foreground=primary?INK:BRAND;
         android.content.res.ColorStateList textColor=new android.content.res.ColorStateList(
             new int[][]{new int[]{-android.R.attr.state_enabled},new int[]{}},
             new int[]{DISABLED_INK,foreground});
@@ -258,8 +283,8 @@ public class MainActivity extends Activity {
         android.graphics.drawable.StateListDrawable background=new android.graphics.drawable.StateListDrawable();
         background.addState(new int[]{-android.R.attr.state_enabled},shape(DISABLED,0));
         background.addState(new int[]{},new android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(primary?0x33ffffff:0x2637263f),
-            shape(primary?BRAND:SECONDARY,primary?0:LINE),null));
+            android.content.res.ColorStateList.valueOf(0x261b365d),
+            shape(primary?ACCENT:SECONDARY,primary?0:LINE),null));
         b.setBackground(background);b.setStateListAnimator(null);
     }
     private Button button(String text,boolean primary,Runnable action){
@@ -269,7 +294,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);b.setLayoutParams(p);b.setOnClickListener(v->action.run());return b;
     }
     private void updateProfile(){
-        bankNote.setText(selected==BankEngine.Bank.BANCARIBE?"Banco guardado automáticamente. Formato de SMS de Bancaribe aún experimental.":"Banco donde recibes tus pagos. Se guarda automáticamente.");
+        bankNote.setText("Banco donde recibes tus pagos. Se guarda automáticamente.");
         updateSmsHint();
     }
     private File photoDirectory(){return new File(getCacheDir(),"receipt_camera");}
@@ -312,7 +337,7 @@ public class MainActivity extends Activity {
     }
     private void pickWhatsApp(boolean business){
         // Public Android document picker. The target directory is only a navigation hint;
-        // it does not grant CuadraVE access to WhatsApp or to the whole directory.
+        // it does not grant CuadraYA access to WhatsApp or to the whole directory.
         Uri start=DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
                 ReceiptMediaLocation.primaryDocumentId(Build.VERSION.SDK_INT,business));
         openImagePicker(start);
@@ -388,7 +413,7 @@ public class MainActivity extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setPadding(dp(20),dp(19),dp(20),dp(19));
         panel.setBackground(shape(PAPER,LINE));
-        panel.addView(txt("CuadraVE",13,BRAND,true));
+        panel.addView(txt("CuadraYA",13,BRAND,true));
         TextView heading=txt(title,22,INK,true);heading.setPadding(0,dp(9),0,dp(9));panel.addView(heading);
         TextView detail=txt(guidance,15,MUTED,false);detail.setPadding(0,0,0,dp(10));panel.addView(detail);
         panel.addView(button("Tomar otra fotografía",true,()->{dialog.dismiss();capture();}));
@@ -419,7 +444,7 @@ public class MainActivity extends Activity {
             if(currentStep==2&&request==cameraImageSequence)showPhotoReview("Comprobante no apto","No se pudo interpretar un comprobante válido. Comprueba que la operación figure como exitosa. Si la imagen no es legible, acerca el teléfono y captura todo el comprobante.",false);
             return;
         }
-        fillReceipt(r);ocrParsed=r.basic();
+        fillReceipt(r);
         String message=r.basic()?"Datos esenciales extraídos. Consulta los datos y pulsa Continuar (SMS banco).":
             r.reference==null?"OCR parcial. No se pudo identificar la referencia con seguridad. Captura o importa otra imagen para continuar.":
             "OCR parcial. Los datos no identificados quedan sin comparar. Puedes repetir la imagen o continuar.";
@@ -475,10 +500,10 @@ public class MainActivity extends Activity {
         cameraImageSequence=temporary!=null?request:-1;
         final BankEngine.Bank receiving=imageBank==null?selected:imageBank;
         // New transaction: do not reuse old SMS or fields.
-        clearReceiptFields();clearSelectedSms();smsState.setText("Esperando texto seleccionado por ti.");
-        pendingAutoCompare=false;ocrParsed=false;demoMode=false;lastCompare=false;receiptBlocked=false;ocrBusy=true;
+        clearReceiptFields();clearSelectedSms();smsState.setText("Sin SMS para comparar. Busca el mensaje del banco y pega el texto.");
+        pendingAutoCompare=false;receiptBlocked=false;ocrBusy=true;
         searchActionState(false);forgetPreview();invalidateComparison();showStep(2);
-        verdict.setText("Leyendo el comprobante…");ocrState.setText("Reconociendo texto en el dispositivo…");
+        verdict.setText("Leyendo el capture…");ocrState.setText("Reconociendo texto en el dispositivo…");
         try{
             photoWorker.execute(()->{
                 android.graphics.Bitmap loaded=null;
@@ -528,17 +553,17 @@ public class MainActivity extends Activity {
     }
     private void clear(){
         dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();searchActionState(false);cameraImageSequence=-1;
-        imageSequence++;ocrBusy=false;receiptBlocked=false;ocrParsed=false;demoMode=false;lastCompare=false;pendingAutoCompare=false;
+        imageSequence++;ocrBusy=false;receiptBlocked=false;pendingAutoCompare=false;
         clearReceiptFields();clearSelectedSms();
-        ocrState.setText("Selecciona o fotografía el comprobante.");
-        smsState.setText("Esperando texto seleccionado por ti.");verdict.setText("Todavía no hay una comparación.");
+        ocrState.setText("Selecciona o fotografía el capture del pago.");
+        smsState.setText("Sin SMS para comparar. Busca el mensaje del banco y pega el texto.");verdict.setText("Todavía no hay una comparación.");
     }
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receiveShared(intent);}
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);welcomeOrReceive(intent);}
     private void updateSmsHint(){
         if(smsHint==null)return;
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         smsHint.setText(ref==null?"Primero toma, importa o comparte una fotografía para obtener la referencia.":
-            "Referencia: "+ref+"\nBanco receptor: "+selected.label+"\nSelecciona el SMS recibido. Cópialo y pégalo aquí, o compártelo con CuadraVE. La comparación es automática. Nunca copies códigos de seguridad.");
+            "Referencia: "+ref+"\nBanco receptor: "+selected.label+"\nSelecciona el SMS recibido. Cópialo y pégalo aquí, o compártelo con CuadraYA. La comparación es automática. Nunca copies códigos de seguridad.");
     }
     private static final String GOOGLE_SEARCH="com.google.android.gms.actions.SEARCH_ACTION";
     private void searchSms(){
@@ -547,7 +572,7 @@ public class MainActivity extends Activity {
             smsState.setText("Falta un comprobante con referencia legible.");return;
         }
         searchActionState(true);manualSearchButton.setVisibility(View.GONE);
-        clearSelectedSms();demoMode=false;pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
+        clearSelectedSms();pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
         String pkg=null;
         try{pkg=Telephony.Sms.getDefaultSmsPackage(this);}catch(SecurityException ignored){}
         // Try the public in-app action first; on a second request try the other public action.
@@ -637,12 +662,12 @@ public class MainActivity extends Activity {
     }
     private void rejectSharedImage(){
         clear();receiptBlocked=true;showStep(2);
-        ocrState.setText("No se recibió una imagen única compatible. Abre una foto y compártela con CuadraVE.");
+        ocrState.setText("No se recibió una imagen única compatible. Abre una foto y compártela con CuadraYA.");
         verdict.setText("Falta un comprobante válido.");
     }
     private void rejectImport(String reason){
         showStep(3);
-        clearSelectedSms();demoMode=false;lastCompare=false;pendingAutoCompare=false;
+        clearSelectedSms();pendingAutoCompare=false;
         smsState.setText(reason);verdict.setText("No hay un mensaje válido para comparar.");
     }
     private void importSelectedSms(CharSequence chosen){
@@ -658,9 +683,9 @@ public class MainActivity extends Activity {
                     rejectImport("Este aviso corresponde a "+b.label+", no al banco seleccionado. Revisa el banco y vuelve a pegar el mensaje.");return;
                 }
             }
-            rejectImport("El texto no corresponde a un aviso de pago válido reconocido. No se guardó ni se mostró.");return;
+            rejectImport("No pudimos interpretar un aviso de pago recibido de este banco. Revisa que copiaste el SMS correcto. Si el formato no es compatible, verifica los movimientos en tu banca.");return;
         }
-        invalidateComparison();currentSms=parsed;manualSms.setText(value);demoMode=false;lastCompare=false;
+        invalidateComparison();currentSms=parsed;manualSms.setText(value);
         searchActionState(true);manualSearchButton.setVisibility(View.GONE);analyze();compareWhenReady();
     }
     private void compareWhenReady(){
@@ -670,7 +695,7 @@ public class MainActivity extends Activity {
     }
     private BankEngine.Payment analyze(){
         if(currentSms==null){smsState.setText("No hay un SMS reconocido.");return null;}
-        smsState.setText("SMS recibido y reconocido. El texto se conserva tal como fue copiado.");
+        smsState.setText("Texto del SMS reconocido. Se conserva tal como fue copiado.");
         return currentSms;
     }
     private String present(String value,boolean maskPhone){
@@ -689,10 +714,9 @@ public class MainActivity extends Activity {
         BankEngine.Comparison comparison=BankEngine.compareDetails(receipt,sms);
         comparisonSnapshot=comparison;comparedReceipt=receipt;
         ResultSummary summary=ResultSummary.from(comparison);
-        resultRows.addView(new ResultCard(this,summary,demoMode),new LinearLayout.LayoutParams(-1,-2));
+        resultRows.addView(new ResultCard(this,summary),new LinearLayout.LayoutParams(-1,-2));
         verdict.setVisibility(View.GONE);
         refreshViewerButtons();
-        lastCompare=comparison.allMatch();
         // Bring the result into view automatically; the original SMS remains above it.
         pageScroll.post(()->{
             if(currentStep!=3||comparisonSnapshot!=comparison)return;
@@ -730,7 +754,7 @@ public class MainActivity extends Activity {
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(9),0,dp(9));
         if(comparisonSnapshot!=null&&comparedReceipt!=null){
             content.addView(txt("Comparación con el SMS",18,INK,true));
-            content.addView(new ResultCard(this,ResultSummary.from(comparisonSnapshot),demoMode),new LinearLayout.LayoutParams(-1,-2));
+            content.addView(new ResultCard(this,ResultSummary.from(comparisonSnapshot)),new LinearLayout.LayoutParams(-1,-2));
             TextView payerNote=txt("Banco del pagador (informativo): "+present(comparedReceipt.origin,false)+". No debe coincidir necesariamente con tu banco.",13,MUTED,false);
             payerNote.setPadding(0,dp(9),0,0);content.addView(payerNote);
         }else content.addView(txt("Todavía no hay una comparación. Busca y selecciona el SMS del pago.",14,MUTED,false));
@@ -754,26 +778,5 @@ public class MainActivity extends Activity {
         dialog.show();Window window=dialog.getWindow();
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));window.setLayout(-1,-1);}
     }
-    private void demo(){
-        clear();String d=LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
-        String r="000000123456",m="125,50",text="";
-        switch(selected){
-            case BDV:text="Recibiste un PagomovilBDV por Bs. "+m+" del 0400-0000000 Ref: "+r+" en fecha: "+d+" hora: 10:15";break;
-            case BANESCO:text="BANESCO REGISTRO: Pago recibido a traves de Pago Movil por Bs.125.50 el "+d+"; 10:15 REF "+r;break;
-            case MERCANTIL:text="Mercantil informa, ha recibido un Tpago por Bs. "+m+" desde el celular 04000000000. Numero de referencia: "+r+", el "+d+" a las 10:15 AM";break;
-            case BANCARIBE:text="Bancaribe Mi Pago: pago recibido por Bs. "+m+". Referencia: "+r+" el "+d+" 10:15";break;
-        }
-        BankEngine.Payment p=BankEngine.parseIncoming(selected,text);
-        if(p!=null){
-            fillReceipt(new BankEngine.Receipt(p.cents,p.reference,p.date,p.time,selected.label,selected==BankEngine.Bank.BANESCO?"Mercantil":"Banesco",p.payerPhone));
-            currentSms=p;manualSms.setText(text);demoMode=true;showStep(3);compareWhenReady();
-        }
-    }
-    private void shareReport(){
-        String report="CuadraVE 0.20.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
-            "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(currentSms!=null)+"\nCoincidencia anterior: "+lastCompare+
-            "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
-        Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
-    }
-    @Override public void onDestroy(){dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
+    @Override public void onDestroy(){if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
 }

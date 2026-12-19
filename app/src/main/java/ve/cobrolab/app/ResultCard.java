@@ -15,21 +15,19 @@ import static ve.cobrolab.app.AppPalette.*;
 /** A consistent, always-visible comparison of both original source values. */
 final class ResultCard extends LinearLayout {
     private static final int CHECK=0,CROSS=1,PARTIAL=2,UNKNOWN=3,ALERT=4;
-    ResultCard(Context context,ResultSummary summary,boolean demo){
+    ResultCard(Context context,ResultSummary summary){
         super(context);
         setOrientation(VERTICAL);
         setPadding(dp(15),dp(17),dp(15),dp(15));
         setBackground(shape(BRAND,0,10));
-        if(demo){
-            TextView mark=text("SIMULACIÓN · DATOS FICTICIOS",12,RESULT_MUTED,true);
-            mark.setPadding(0,0,0,dp(10));addView(mark);
-        }
         int tone=summary.tone==ResultSummary.Tone.FULL?RESULT_MATCH:summary.tone==ResultSummary.Tone.MISMATCH?RESULT_DIFFERENT:RESULT_UNCERTAIN;
         int kind=summary.tone==ResultSummary.Tone.FULL?CHECK:summary.tone==ResultSummary.Tone.MISMATCH?CROSS:ALERT;
         LinearLayout headline=new LinearLayout(context);headline.setOrientation(HORIZONTAL);headline.setGravity(Gravity.CENTER_VERTICAL);
         Symbol large=new Symbol(context,tone,kind,true);
         headline.addView(large,new LayoutParams(dp(29),dp(29)));
         LinearLayout heading=new LinearLayout(context);heading.setOrientation(VERTICAL);heading.setPadding(dp(9),0,0,0);
+        TextView resultTitle=text(summary.verdictLabel(),16,tone,true);
+        heading.addView(resultTitle,new LayoutParams(-1,-2));
         TextView percent=text(summary.heading(),24,PAPER,true);
         percent.setIncludeFontPadding(false);percent.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
         heading.addView(percent,new LayoutParams(-1,-2));
@@ -43,7 +41,7 @@ final class ResultCard extends LinearLayout {
             addDivider(2,2);
         }
         LinearLayout warning=new LinearLayout(context);warning.setOrientation(HORIZONTAL);warning.setGravity(Gravity.TOP);
-        warning.setPadding(dp(12),dp(12),dp(12),dp(12));warning.setBackground(shape(SECONDARY,0,8));
+        warning.setPadding(dp(12),dp(12),dp(12),dp(12));warning.setBackground(shape(PAPER,0,8));
         Symbol alert=new Symbol(context,BRAND,ALERT,false);
         LayoutParams alertParams=new LayoutParams(dp(18),dp(18));alertParams.topMargin=dp(2);warning.addView(alert,alertParams);
         TextView warningText=text(ResultSummary.WARNING,13,BRAND,false);
