@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
     private static final int PICK_IMAGE=20, TAKE_PHOTO=21;
     private static final int INK=0xff162635, MUTED=0xff4a5d6c, TEAL=0xff075e54, BG=0xfff5f7f9, ORANGE=0xff895707;
     private LinearLayout root, resultRows;
-    private EditText aliases, amount, reference, date, proofTime, receiverBank, originBank, payerPhone, manualSms;
+    private EditText amount, reference, date, proofTime, receiverBank, originBank, payerPhone, manualSms;
     private TextView bankNote, verdict, ocrState, smsState, smsHint;
     private Spinner selector;
     private TextRecognizer recognizer;
@@ -38,6 +38,10 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);prefs=getSharedPreferences("perfil",MODE_PRIVATE);
         try{selected=BankEngine.Bank.valueOf(prefs.getString("bank","BDV"));}catch(Exception ex){selected=BankEngine.Bank.BDV;}
+        // Migrate old configuration: only the merchant's receiving bank is kept.
+        SharedPreferences.Editor migration=prefs.edit().putString("bank",selected.name());
+        for(String key:prefs.getAll().keySet())if(key.startsWith("senders_"))migration.remove(key);
+        migration.apply();
         recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
         if(state!=null){String path=state.getString("pendingPhoto");if(path!=null){File f=new File(path);if(f.getParentFile()!=null&&f.getParentFile().equals(photoDirectory())&&f.getName().startsWith("proof-"))pendingPhoto=f;}
             try{imageBank=BankEngine.Bank.valueOf(state.getString("imageBank",""));}catch(Exception ignored){imageBank=selected;}}
@@ -49,7 +53,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.6",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.7",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -57,11 +61,7 @@ public class MainActivity extends Activity {
         selector=new Spinner(this);ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,names);
         a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);selector.setAdapter(a);
         selector.setSelection(selected.ordinal());c.addView(selector,new LinearLayout.LayoutParams(-1,dp(52)));
-        c.addView(txt("Remitentes de referencia (opcionales)",13,INK,true));
-        aliases=field("Ej. 2662",false);aliases.setSingleLine(true);c.addView(aliases);
         bankNote=txt("",13,MUTED,false);c.addView(bankNote);
-        c.addView(button("Guardar perfil",false,()->saveAliases()));
-        c.addView(txt("Este dato es solo orientativo. El origen del texto compartido no puede ser autenticado por CobroLab.",12,MUTED,false));
         LinearLayout proof=card("2. Comprobante del cliente");
         LinearLayout sources=new LinearLayout(this);sources.setOrientation(LinearLayout.HORIZONTAL);
         Button photo=button("Tomar fotografía",true,()->capture()), gallery=button("Importar imagen",false,()->pick());
@@ -73,12 +73,12 @@ public class MainActivity extends Activity {
         proof.addView(txt("Referencia completa",13,INK,true));reference=field("Conserva los ceros iniciales",false);reference.setInputType(InputType.TYPE_CLASS_NUMBER);proof.addView(reference);
         proof.addView(txt("Fecha",13,INK,true));date=field("DD/MM/AAAA o AAAA-MM-DD",false);proof.addView(date);
         proof.addView(txt("Hora de la operación (si aparece)",13,INK,true));proofTime=field("HH:MM o 10:15 AM",false);proof.addView(proofTime);
-        proof.addView(txt("Banco receptor del comprobante (si aparece)",13,INK,true));receiverBank=field("No identificado",false);proof.addView(receiverBank);
-        proof.addView(txt("Banco del pagador (informativo)",13,INK,true));originBank=field("No identificado",false);proof.addView(originBank);
-        proof.addView(txt("Teléfono del pagador (visible o parcial)",13,INK,true));payerPhone=field("No consta · puede estar enmascarado",false);payerPhone.setInputType(InputType.TYPE_CLASS_PHONE);proof.addView(payerPhone);
+        proof.addView(txt("Banco destino indicado en el comprobante (OCR)",13,INK,true));receiverBank=bankField("No identificado");proof.addView(receiverBank);
+        proof.addView(txt("Banco desde el que pagó el cliente (informativo)",13,INK,true));originBank=bankField("No identificado");proof.addView(originBank);
+        proof.addView(txt("Teléfono del pagador (solo comparación)",13,INK,true));payerPhone=field("Opcional · lo extrae el OCR",false);payerPhone.setInputType(InputType.TYPE_CLASS_PHONE);proof.addView(payerPhone);
         LinearLayout sms=card("3. Mensaje del banco");
         smsHint=txt("",14,MUTED,false);sms.addView(smsHint);
-        sms.addView(button("Buscar SMS del pago",true,()->searchSms()));
+        sms.addView(button("Buscar SMS por referencia",true,()->searchSms()));
         sms.addView(button("Pegar los datos",false,()->pasteSelectedSms()));
         manualSms=field("Pega solo el mensaje del pago recibido",true);sms.addView(manualSms);
         smsState=txt("Esperando texto seleccionado por ti.",13,MUTED,false);sms.addView(smsState);
@@ -136,14 +136,12 @@ public class MainActivity extends Activity {
         Button b=new Button(this);b.setText(text);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(primary?Color.WHITE:TEAL);b.setBackground(shape(primary?TEAL:0xffe6f0ed,0));b.setMinHeight(dp(48));b.setPadding(dp(12),dp(8),dp(12),dp(8));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(7);b.setLayoutParams(p);b.setOnClickListener(v->action.run());return b;
     }
-    private void updateProfile(){
-        aliases.setText(prefs.getString("senders_"+selected.name(),selected.candidateSenders));
-        bankNote.setText(selected==BankEngine.Bank.BANCARIBE?"Bancaribe: plantilla experimental. El remitente real está pendiente de verificar.":"Remitentes candidatos, editables. No son una verificación de identidad.");
-        updateSmsHint();
+    private EditText bankField(String hint){
+        EditText e=field(hint,false);e.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE);e.setMaxLines(2);return e;
     }
-    private void saveAliases(){
-        String s=aliases.getText().toString().trim();if(!s.isEmpty()&&!BankEngine.validSenders(s)){Toast.makeText(this,"Usa remitentes exactos, separados por comas.",Toast.LENGTH_LONG).show();return;}
-        prefs.edit().putString("senders_"+selected.name(),s).apply();updateSmsHint();Toast.makeText(this,"Perfil guardado en este teléfono.",Toast.LENGTH_SHORT).show();
+    private void updateProfile(){
+        bankNote.setText(selected==BankEngine.Bank.BANCARIBE?"Banco guardado automáticamente. Formato de SMS de Bancaribe aún experimental.":"Banco donde recibes tus pagos. Se guarda automáticamente.");
+        updateSmsHint();
     }
     private File photoDirectory(){return new File(getCacheDir(),"receipt_camera");}
     private void purgeOldPhotos(){String pending=pendingPhoto==null?"":pendingPhoto.getAbsolutePath();File[] files=photoDirectory().listFiles();if(files!=null)for(File f:files)if(f.isFile()&&!f.getAbsolutePath().equals(pending)&&System.currentTimeMillis()-f.lastModified()>3600000L)f.delete();}
@@ -210,11 +208,8 @@ public class MainActivity extends Activity {
     private void updateSmsHint(){
         if(smsHint==null||reference==null)return;
         String ref=BankEngine.searchReference(reference.getText().toString());
-        String senders=prefs.getString("senders_"+selected.name(),selected.candidateSenders);
-        String hint="Busca el aviso de "+selected.label+".";
-        if(!senders.isEmpty())hint+=" Remitentes de referencia: "+senders+".";
-        if(ref!=null)hint+=" Referencia a buscar: "+ref+".";else hint+=" Primero captura el comprobante o completa su referencia.";
-        smsHint.setText(hint+" El buscador de Mensajes recibirá la referencia si es compatible; si no, pégala en la lupa. Después copia solo el SMS del pago, vuelve y toca Pegar los datos. No copies claves ni códigos de seguridad.");
+        smsHint.setText(ref==null?"Primero toma una foto o importa el comprobante para obtener su referencia.":
+            "Referencia: "+ref+"\nBusca el aviso de pago recibido en "+selected.label+". Copia solo ese SMS y pégalo aquí. Nunca copies códigos de seguridad.");
     }
     private void searchSms(){
         String ref=BankEngine.searchReference(reference.getText().toString());
@@ -340,7 +335,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.6.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.7.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));

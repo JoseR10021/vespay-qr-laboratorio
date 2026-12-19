@@ -6,8 +6,8 @@ android {
         applicationId 've.cobrolab.app'
         minSdk 26
         targetSdk 35
-        versionCode 6
-        versionName '0.6.0-bancos-y-telefono-parcial'
+        versionCode 7
+        versionName '0.7.0-flujo-simplificado'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

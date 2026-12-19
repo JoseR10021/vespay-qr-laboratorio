@@ -9,12 +9,9 @@ import java.util.regex.*;
 public final class BankEngine {
     private BankEngine() {}
     public enum Bank {
-        BDV("Banco de Venezuela", "2661,2662"),
-        BANESCO("Banesco", "823"),
-        MERCANTIL("Mercantil", "500"),
-        BANCARIBE("Bancaribe", "");
-        public final String label, candidateSenders;
-        Bank(String label, String candidates) { this.label=label; this.candidateSenders=candidates; }
+        BDV("Banco de Venezuela"), BANESCO("Banesco"), MERCANTIL("Mercantil"), BANCARIBE("Bancaribe");
+        public final String label;
+        Bank(String label) { this.label=label; }
     }
     public static final class Payment {
         public final Bank bank;
@@ -89,17 +86,6 @@ public final class BankEngine {
             }catch(RuntimeException e){return null;}
         }
         return found;
-    }
-    public static boolean senderAllowed(String configured, String sender) {
-        if(sender==null||configured==null||sender.isEmpty())return false;
-        String candidate=sender.trim().toLowerCase(Locale.ROOT);
-        for(String s:configured.split(",")) if(!s.trim().isEmpty()&&s.trim().toLowerCase(Locale.ROOT).equals(candidate))return true;
-        return false;
-    }
-    public static boolean validSenders(String s) {
-        if(s==null||s.trim().isEmpty()||s.length()>100)return false;
-        for(String part:s.split(",",-1)) if(!part.trim().matches("[A-Za-z0-9+_-]{2,20}"))return false;
-        return true;
     }
     public static Payment parseIncoming(Bank bank,String raw) {
         String t=normalized(raw);
