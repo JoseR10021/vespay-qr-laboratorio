@@ -49,7 +49,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.5",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.6",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
         proof.addView(txt("Hora de la operación (si aparece)",13,INK,true));proofTime=field("HH:MM o 10:15 AM",false);proof.addView(proofTime);
         proof.addView(txt("Banco receptor del comprobante (si aparece)",13,INK,true));receiverBank=field("No identificado",false);proof.addView(receiverBank);
         proof.addView(txt("Banco del pagador (informativo)",13,INK,true));originBank=field("No identificado",false);proof.addView(originBank);
-        proof.addView(txt("Teléfono del pagador (si aparece)",13,INK,true));payerPhone=field("No consta · no uses el del receptor",false);payerPhone.setInputType(InputType.TYPE_CLASS_PHONE);proof.addView(payerPhone);
+        proof.addView(txt("Teléfono del pagador (visible o parcial)",13,INK,true));payerPhone=field("No consta · puede estar enmascarado",false);payerPhone.setInputType(InputType.TYPE_CLASS_PHONE);proof.addView(payerPhone);
         LinearLayout sms=card("3. Mensaje del banco");
         smsHint=txt("",14,MUTED,false);sms.addView(smsHint);
         sms.addView(button("Buscar SMS del pago",true,()->searchSms()));
@@ -301,6 +301,7 @@ public class MainActivity extends Activity {
     }
     private String present(String value,boolean maskPhone){
         if(value==null)return "No consta";
+        if(maskPhone&&value.indexOf('*')>=0)return value;
         if(maskPhone&&value.length()>=4)return "••••"+value.substring(value.length()-4);
         return value;
     }
@@ -315,7 +316,7 @@ public class MainActivity extends Activity {
         for(BankEngine.Check check:comparison.checks){
             boolean phone=check.label.equals("Teléfono del pagador");
             int color=check.status==BankEngine.Status.MATCH?TEAL:check.status==BankEngine.Status.DIFFERENT?0xffa83232:ORANGE;
-            String status=check.status==BankEngine.Status.MATCH?"Coincide":check.status==BankEngine.Status.DIFFERENT?"No coincide":"No comparable";
+            String status=check.status==BankEngine.Status.MATCH?"Coincide":check.status==BankEngine.Status.DIFFERENT?"No coincide":check.status==BankEngine.Status.PARTIAL?"Coincidencia parcial":"No comparable";
             LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);row.setPadding(dp(9),dp(8),dp(9),dp(8));row.setBackground(shape(BG,0xffdce4e9));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(5);resultRows.addView(row,lp);
             row.addView(txt(check.label+" · "+status,14,color,true));
@@ -323,7 +324,7 @@ public class MainActivity extends Activity {
         }
         resultRows.addView(txt("Banco del pagador (orientativo): "+present(receipt.origin,false)+". No debe coincidir necesariamente con tu banco.",13,MUTED,false));
         lastCompare=comparison.allMatch();
-        String summary=comparison.different()?"Hay diferencias: revisa los datos.":!comparison.basicMatches()?"Resultado no concluyente: faltan datos esenciales.":comparison.allMatch()?"Todos los criterios comparables coinciden.":"Monto, fecha y referencia coinciden; hay criterios no comparables.";
+        String summary=comparison.different()?"Hay diferencias: revisa los datos.":!comparison.basicMatches()?"Resultado no concluyente: faltan datos esenciales.":comparison.allMatch()?"Todos los criterios comparables coinciden.":"Monto, fecha y referencia coinciden; hay criterios parciales o no comparables.";
         verdict.setText((demoMode?"SIMULACIÓN: ":"")+summary+" La coincidencia no confirma un abono ni autentica el remitente. Verifica los movimientos del banco.");
     }
     private void demo(){
@@ -339,7 +340,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.5.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.6.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));

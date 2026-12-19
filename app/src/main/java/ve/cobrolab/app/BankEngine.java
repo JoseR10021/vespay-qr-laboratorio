@@ -156,13 +156,15 @@ public final class BankEngine {
         public String amount(){return cents>0?String.format(Locale.US,"%d,%02d",cents/100,cents%100):"";}
         public boolean basic(){return cents>0&&reference!=null&&date!=null;}
     }
-    public enum Status { MATCH, DIFFERENT, NOT_COMPARABLE }
+    public enum Status { MATCH, PARTIAL, DIFFERENT, NOT_COMPARABLE }
     public static final class Check {
         public final String label,receipt,sms;
         public final Status status;
         Check(String label,String receipt,String sms){
-            this.label=label;this.receipt=receipt;this.sms=sms;
-            status=receipt==null||sms==null?Status.NOT_COMPARABLE:receipt.equals(sms)?Status.MATCH:Status.DIFFERENT;
+            this(label,receipt,sms,receipt==null||sms==null?Status.NOT_COMPARABLE:receipt.equals(sms)?Status.MATCH:Status.DIFFERENT);
+        }
+        Check(String label,String receipt,String sms,Status status){
+            this.label=label;this.receipt=receipt;this.sms=sms;this.status=status;
         }
     }
     public static final class Comparison {
@@ -177,7 +179,8 @@ public final class BankEngine {
         {"Banco de Venezuela","banco de venezuela","bdv","bdvapp","pagomovilbdv"},
         {"Banesco","banesco","banescomovil"}, {"Mercantil","mercantil","mercantilmovil"}, {"Bancaribe","bancaribe","banco del caribe","bancaribemovil"},
         {"Provincial","bbva provincial","banco provincial","provincial"},
-        {"BNC","banco nacional de credito","bnc"}, {"Bicentenario","banco bicentenario","bicentenario"},
+        {"BNC","banco nacional de credito","bnc"},
+        {"Banco Digital de los Trabajadores","banco digital de los trabajadores","bdt","banco bicentenario","bicentenario"},
         {"Bancamiga","bancamiga"},
         {"Banco Exterior","banco exterior"}, {"Banco Fondo Común","banco fondo comun","bfc"},
         {"Banco Plaza","banco plaza","bancoplaza"}, {"Banco Venezolano de Crédito","banco venezolano de credito"},
@@ -195,19 +198,39 @@ public final class BankEngine {
         }
         return found;
     }
+    static String receiptBankName(String raw){
+        String known=bankName(raw);if(known!=null)return known;
+        String t=normalized(raw);
+        // If a labelled field is a plausible bank name outside our catalog, show the transcription.
+        // Do not infer identity or compare it as a different bank until recognized.
+        if(t.length()<=100&&t.matches("(?:banco|banca)\\s+[a-z][a-z .,-]{2,}")&&!t.contains(" / ")
+                &&!Pattern.compile("\\b(?:destino|receptor|beneficiario|emisor|origen|pagador|monto|referencia|fecha|hora|telefono|celular|clave|otp)\\b").matcher(t).find()){
+            // Avoid preserving ambiguous rows naming more than one known bank.
+            for(String[] group:BANK_NAMES)for(int j=1;j<group.length;j++)if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(group[j])+"(?![a-z0-9])").matcher(t).find())return null;
+            return t.toUpperCase(Locale.ROOT);
+        }
+        return null;
+    }
     private static final String RECEIVER_LABEL="(?:banco|entidad)(?:\\s+(?:del?|de\\s+la))?\\s+(?:destino|receptor|receptora|beneficiario|beneficiaria)";
     private static final String ORIGIN_LABEL="(?:banco|entidad)(?:\\s+(?:del?|de\\s+la))?\\s+(?:origen|emisor|emisora|pagador|ordenante)";
     private static final String PAYER_LABEL="(?:telefono|celular|movil|numero(?:\\s+de)?\\s+(?:telefono|celular|movil))(?:\\s+(?:del?|de\\s+la))?\\s+(?:pagador|emisor|origen|ordenante)";
-    private static final String PHONE_VALUE="((?:\\+?58|0058|0)[\\s.-]*4[0-9]{2}[\\s.-]*[0-9]{3}[\\s.-]*[0-9]{4})(?![0-9])";
+    private static final String PHONE_VALUE="((?:\\+?58|0058|0)[\\s.-]*4[0-9*]{2}[\\s.-]*[0-9*]{3}[\\s.-]*[0-9*]{4})(?![0-9*])";
     static String normalizePhone(String raw){
         if(raw==null||!raw.trim().matches("[+0-9 .-]+"))return null;
         String p=raw.replaceAll("[^0-9]","");
         if(p.startsWith("0058"))p="0"+p.substring(4);else if(p.startsWith("58"))p="0"+p.substring(2);
         return p.matches("04[0-9]{9}")?p:null;
     }
+    static String normalizePayerPhone(String raw){
+        String full=normalizePhone(raw);if(full!=null)return full;
+        if(raw==null||!raw.trim().matches("[+0-9* .-]+"))return null;
+        String p=raw.replaceAll("[^0-9*]","");
+        if(p.startsWith("0058"))p="0"+p.substring(4);else if(p.startsWith("58"))p="0"+p.substring(2);
+        return p.matches("04[0-9*]{9}")&&p.indexOf('*')>=0?p:null;
+    }
     static String smsPayerPhone(Bank bank,String t){
         String prefix=bank==Bank.BDV?"\\bdel\\s+":bank==Bank.MERCANTIL?"\\bdesde\\s+el\\s+celular\\s+":"\\b"+PAYER_LABEL+"\\s*[:=-]?\\s*";
-        return normalizePhone(unique(Pattern.compile(prefix+PHONE_VALUE),t));
+        return normalizePayerPhone(unique(Pattern.compile(prefix+PHONE_VALUE),t));
     }
     // OCR role fields must be explicitly labelled; next-line values are supported.
     private static String labelled(String raw,String role,java.util.function.Function<String,String> parser){
@@ -215,14 +238,14 @@ public final class BankEngine {
         Pattern p=Pattern.compile("^\\s*"+role+"\\s*[:=-]?\\s*(.*)$");
         for(int i=0;i<lines.length;i++){
             Matcher m=p.matcher(normalized(lines[i]));if(!m.matches())continue;
-            String v=m.group(1).trim();if(v.isEmpty()&&i+1<lines.length)v=normalized(lines[i+1]);
+            String v=m.group(1).trim();if(v.isEmpty()){for(int j=i+1;j<lines.length&&j<=i+3;j++){v=normalized(lines[j]);if(!v.isEmpty())break;}}
             String val=parser.apply(v);if(val==null)return null;
             if(seen&&!found.equals(val))return null;found=val;seen=true;
         }
         return found;
     }
     static String receiptOrigin(String raw){
-        String labelledOrigin=labelled(raw,ORIGIN_LABEL,BankEngine::bankName);
+        String labelledOrigin=labelled(raw,ORIGIN_LABEL,BankEngine::receiptBankName);
         if(labelledOrigin!=null)return labelledOrigin;
         if(Pattern.compile("\\b"+ORIGIN_LABEL+"\\b").matcher(normalized(raw)).find())return null;
         // A bank name at the top is an indicative app header, not a destination claim.
@@ -257,22 +280,40 @@ public final class BankEngine {
         String money=unique(MONEY,t);if(money==null&&!MONEY.matcher(t).find())money=unique(MONEY_LABEL,t);
         String r=unique(REF,t),d=date(t);
         if(d==null&&!DATE.matcher(t).find()){String iso=unique(Pattern.compile("(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])"),t);try{if(iso!=null)d=LocalDate.parse(iso).toString();}catch(RuntimeException ignored){}}
-        return new Receipt(cents(money),r,d,receiptTime(raw),labelled(raw,RECEIVER_LABEL,BankEngine::bankName),receiptOrigin(raw),labelled(raw,PAYER_LABEL,BankEngine::normalizePhone));
+        return new Receipt(cents(money),r,d,receiptTime(raw),labelled(raw,RECEIVER_LABEL,BankEngine::receiptBankName),receiptOrigin(raw),labelled(raw,PAYER_LABEL,BankEngine::normalizePayerPhone));
     }
     public static Receipt enteredDetails(String amount,String ref,String date,String time,String receiver,String origin,String phone){
         String d=BankEngine.date(date.trim());if(d==null){try{d=LocalDate.parse(date.trim()).toString();}catch(RuntimeException ignored){}}
         String tm=time.trim().matches("(?i)[0-9]{1,2}:[0-9]{2}(?:\\s*[ap]\\.?m\\.?)?")?BankEngine.time(normalized(time)):null;
-        return new Receipt(cents(amount.trim()),ref.trim().matches("[0-9]{6,18}")?ref.trim():null,d,tm,bankName(receiver),bankName(origin),normalizePhone(phone));
+        return new Receipt(cents(amount.trim()),ref.trim().matches("[0-9]{6,18}")?ref.trim():null,d,tm,receiptBankName(receiver),receiptBankName(origin),normalizePayerPhone(phone));
+    }
+    static Check bankCheck(String receiptBank,Bank smsBank){
+        String canonical=bankName(receiptBank);
+        return canonical==null?new Check("Banco receptor",receiptBank,smsBank.label,Status.NOT_COMPARABLE):new Check("Banco receptor",canonical,smsBank.label);
+    }
+    static Check phoneCheck(String a,String b){
+        if(a==null||b==null)return new Check("Teléfono del pagador",a,b,Status.NOT_COMPARABLE);
+        if(a.indexOf('*')<0&&b.indexOf('*')<0)return new Check("Teléfono del pagador",a,b);
+        int overlapping=0;
+        for(int i=0;i<11;i++){
+            char x=a.charAt(i),y=b.charAt(i);
+            if(x=='*'||y=='*')continue;
+            if(x!=y)return new Check("Teléfono del pagador",a,b,Status.DIFFERENT);
+            if(i>=2)overlapping++;
+        }
+        // The common prefix 04 is not meaningful. Compare at least four other visible digits
+        // to report a partial match; never treat masked digits as a full match.
+        return new Check("Teléfono del pagador",a,b,overlapping>=4?Status.PARTIAL:Status.NOT_COMPARABLE);
     }
     public static Comparison compareDetails(Receipt r,Payment s){
         if(r==null||s==null)throw new IllegalArgumentException("Sources required");
         return new Comparison(Arrays.asList(
-            new Check("Banco receptor",r.receiver,s.bank.label),
+            bankCheck(r.receiver,s.bank),
             new Check("Monto (Bs.)",r.cents>0?r.amount():null,s.amount()),
             new Check("Referencia completa",r.reference,s.reference),
             new Check("Fecha",r.date,s.date),
             new Check("Hora",r.time,s.time),
-            new Check("Teléfono del pagador",r.payerPhone,s.payerPhone)
+            phoneCheck(r.payerPhone,s.payerPhone)
         ));
     }
     /** Exact reference only; never construct a search out of the entire receipt or credentials. */

@@ -34,4 +34,16 @@ public class BankEngineTest {
     @Test public void ambiguousTimeNotCompared(){Receipt r=parseReceiptDetails(proof("BDV","18:16",null)+"Hora: 18:17");assertNull(r.time);}
     @Test public void searchReferencePreservesLeadingZeros(){assertEquals("000000000101",searchReference(" 000000000101 "));assertEquals("123456",searchReference("123456"));}
     @Test public void searchRejectsMissingOrMixedContent(){assertNull(searchReference(null));assertNull(searchReference("12345"));assertNull(searchReference("ref: 000000000101"));assertNull(searchReference("1234567890123456789"));}
+
+    // Synthetic example retaining the label layout, never a customer's actual transaction data.
+    @Test public void multilineReceiptDigitalWorkersBank(){
+        Receipt r=parseReceiptDetails("Operación Exitosa\nNÚMERO DE REFERENCIA\n000000000101\nFECHA\n18/12/2026 06:16PM\nNÚMERO CELULAR DE ORIGEN\n04**-***0000\nNÚMERO CELULAR DE DESTINO\n0412-0000000\nBANCO EMISOR\nBANESCO BANCO UNIVERSAL S.A.C.A.\nBANCO RECEPTOR\n\nBANCO DIGITAL DE LOS TRABAJADORES\nMONTO DE LA OPERACIÓN\nBs. 30,00");
+        assertNotNull(r);assertTrue(r.basic());assertEquals("Banco Digital de los Trabajadores",r.receiver);assertEquals("Banesco",r.origin);assertEquals("04*****0000",r.payerPhone);assertEquals("18:16",r.time);
+        assertEquals(Status.DIFFERENT,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(0).status);
+    }
+    @Test public void oldBankAliasCanonical(){assertEquals("Banco Digital de los Trabajadores",bankName("Banco Bicentenario"));assertEquals("Banco Digital de los Trabajadores",bankName("BDT"));}
+    @Test public void maskedPhonePartialAndMismatch(){Payment sms=parseIncoming(Bank.BDV,BDV);Receipt partial=parseReceiptDetails(proof("BDV","18:16","04**-***0000"));Comparison c=compareDetails(partial,sms);assertEquals(Status.PARTIAL,c.checks.get(5).status);assertFalse(c.allMatch());assertFalse(c.different());Receipt diff=parseReceiptDetails(proof("BDV","18:16","04**-***9999"));assertEquals(Status.DIFFERENT,compareDetails(diff,sms).checks.get(5).status);}
+    @Test public void maskedPhoneTooFewDigitsNotComparable(){Receipt r=parseReceiptDetails(proof("BDV","18:16","04**-*****00"));assertEquals(Status.NOT_COMPARABLE,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(5).status);}
+    @Test public void maskedPhoneManualEntry(){Receipt r=enteredDetails("30,00","000000000101","2026-12-18","18:16","BDV","Banesco","04*****0000");assertEquals("04*****0000",r.payerPhone);assertEquals(Status.PARTIAL,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(5).status);}
+    @Test public void unknownNamedReceiverPreservedNotCompared(){Receipt r=parseReceiptDetails(proof("Banco Ejemplo del Centro","18:16",null));assertEquals("BANCO EJEMPLO DEL CENTRO",r.receiver);assertEquals(Status.NOT_COMPARABLE,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(0).status);}
 }
