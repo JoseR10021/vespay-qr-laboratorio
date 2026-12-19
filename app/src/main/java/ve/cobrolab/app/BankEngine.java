@@ -211,10 +211,16 @@ public final class BankEngine {
         public boolean allMatch(){for(Check c:checks)if(c.status!=Status.MATCH)return false;return true;}
     }
     // Recognize names only. A logo without readable text or an ambiguous bank remains unknown.
+    private static boolean bankAliasMatches(String text,String alias){
+        // "Del Sur" can be part of an unrelated bank's name. Accept it only
+        // as a standalone name/header; "Banco del Sur" has its own alias.
+        if(alias.equals("del sur"))return text.matches("^del sur(?: banco universal(?:[ .,].*)?)?$");
+        return Pattern.compile("(?<![a-z0-9])"+Pattern.quote(alias)+"(?![a-z0-9])").matcher(text).find();
+    }
     static String bankName(String raw){
         String t=normalized(raw), found=null;
         for(Bank bank:Bank.values())for(String alias:bank.aliases){
-            if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(alias)+"(?![a-z0-9])").matcher(t).find()){
+            if(bankAliasMatches(t,alias)){
                 if(found!=null&&!found.equals(bank.label))return null;
                 found=bank.label;break;
             }
@@ -229,7 +235,7 @@ public final class BankEngine {
         if(t.length()<=100&&t.matches("(?:banco|banca)\\s+[a-z][a-z .,-]{2,}")&&!t.contains(" / ")
                 &&!Pattern.compile("\\b(?:destino|receptor|beneficiario|emisor|origen|pagador|monto|referencia|fecha|hora|telefono|celular|clave|otp)\\b").matcher(t).find()){
             // Avoid preserving ambiguous rows naming more than one known bank.
-            for(Bank bank:Bank.values())for(String alias:bank.aliases)if(Pattern.compile("(?<![a-z0-9])"+Pattern.quote(alias)+"(?![a-z0-9])").matcher(t).find())return null;
+            for(Bank bank:Bank.values())for(String alias:bank.aliases)if(bankAliasMatches(t,alias))return null;
             return t.toUpperCase(Locale.ROOT);
         }
         return null;

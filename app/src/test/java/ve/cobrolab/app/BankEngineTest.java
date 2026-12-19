@@ -81,6 +81,9 @@ public class BankEngineTest {
         assertEquals("Banco Digital de los Trabajadores",bankName("Banco Bicentenario"));
         assertEquals("N58 Banco Digital",bankName("N58"));
         assertEquals("Banco Internacional de Desarrollo",bankName("Banco Internacional de Desarrollo"));
+        assertEquals("DelSur",bankName("Del Sur Banco Universal"));
+        assertEquals("DelSur",bankName("Banco del Sur"));
+        assertNull(bankName("Banco Ejemplo del Sur"));
     }
     // Synthetic fallback format, not a claim about a real bank's SMS.
     @Test public void genericFormatRequiresExplicitReceivingBankAndIncomingPayment(){
