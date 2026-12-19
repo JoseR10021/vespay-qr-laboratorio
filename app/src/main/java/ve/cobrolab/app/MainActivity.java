@@ -31,7 +31,7 @@ public class MainActivity extends Activity {
     private Spinner selector;
     private TextRecognizer recognizer;
     private BankEngine.Bank selected, imageBank;
-    private boolean ocrParsed=false, demoMode=false, lastCompare=false, receiptBlocked=false, ocrBusy=false;
+    private boolean ocrParsed=false, demoMode=false, lastCompare=false, receiptBlocked=false, ocrBusy=false, pendingAutoCompare=false;
     private File pendingPhoto;
     private int imageSequence=0;
     private android.content.SharedPreferences prefs;
@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.7",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.8",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -68,6 +68,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,dp(54),1f);left.rightMargin=dp(5);
         LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,dp(54),1f);right.leftMargin=dp(5);
         sources.addView(photo,left);sources.addView(gallery,right);proof.addView(sources);
+        proof.addView(txt("Desde WhatsApp u otra app: abre la imagen y elige Compartir → CobroLab.",13,MUTED,false));
         ocrState=txt("Revisa los datos extraídos antes de comparar.",13,MUTED,false);proof.addView(ocrState);
         proof.addView(txt("Monto exacto (Bs.)",13,INK,true));amount=field("Ej. 1250,00",false);proof.addView(amount);
         proof.addView(txt("Referencia completa",13,INK,true));reference=field("Conserva los ceros iniciales",false);reference.setInputType(InputType.TYPE_CLASS_NUMBER);proof.addView(reference);
@@ -180,7 +181,9 @@ public class MainActivity extends Activity {
     private void readImage(Uri uri,File temporary){
         final int request=++imageSequence;
         final BankEngine.Bank receiving=imageBank==null?selected:imageBank;
-        clearReceiptFields();ocrParsed=false;demoMode=false;lastCompare=false;receiptBlocked=false;ocrBusy=true;
+        // Each new image is a new transaction; never reuse an earlier SMS.
+        clearReceiptFields();manualSms.setText("");smsState.setText("Esperando texto seleccionado por ti.");
+        pendingAutoCompare=false;ocrParsed=false;demoMode=false;lastCompare=false;receiptBlocked=false;ocrBusy=true;
         resultRows.removeAllViews();verdict.setText("Leyendo el comprobante…");ocrState.setText("Reconociendo texto en el dispositivo…");
         try{
             InputImage img=InputImage.fromFilePath(this,uri);
@@ -191,7 +194,8 @@ public class MainActivity extends Activity {
                 if(r==null){receiptBlocked=true;ocrState.setText("Comprobante no apto: texto no válido o posible operación rechazada/pendiente. Usa otra imagen.");verdict.setText("No se puede comparar este comprobante.");return;}
                 fillReceipt(r);ocrParsed=r.basic();
                 ocrState.setText(r.basic()?"OCR: datos esenciales extraídos. Revisa los campos; los ausentes quedan sin comparar.":"OCR parcial. Revisa o completa solamente datos visibles en el comprobante.");
-                verdict.setText("Comprobante listo para revisar. Pega el SMS y compara.");
+                verdict.setText("Comprobante listo. Busca y pega el SMS para comparar automáticamente.");
+                if(pendingAutoCompare){pendingAutoCompare=false;compareWhenReady();}
             }).addOnFailureListener(err->{if(request!=imageSequence||isDestroyed())return;ocrBusy=false;ocrState.setText("No se pudo leer la imagen. Repite la fotografía o importa otra.");verdict.setText("Falta un comprobante legible.");})
               .addOnCompleteListener(t->{if(temporary!=null)temporary.delete();});
         }catch(Exception e){if(temporary!=null)temporary.delete();ocrBusy=false;ocrState.setText("La imagen no está disponible o no es compatible.");verdict.setText("Falta un comprobante legible.");}
@@ -199,7 +203,7 @@ public class MainActivity extends Activity {
     private void clearReceiptFields(){if(amount!=null)for(EditText f:new EditText[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("");}
     private void fillReceipt(BankEngine.Receipt r){amount.setText(r.amount());reference.setText(r.reference==null?"":r.reference);date.setText(r.date==null?"":r.date);proofTime.setText(r.time==null?"":r.time);receiverBank.setText(r.receiver==null?"":r.receiver);originBank.setText(r.origin==null?"":r.origin);payerPhone.setText(r.payerPhone==null?"":r.payerPhone);}
     private void clear(){
-        imageSequence++;ocrBusy=false;receiptBlocked=false;ocrParsed=false;demoMode=false;lastCompare=false;
+        imageSequence++;ocrBusy=false;receiptBlocked=false;ocrParsed=false;demoMode=false;lastCompare=false;pendingAutoCompare=false;
         clearReceiptFields();if(manualSms!=null)manualSms.setText("");resultRows.removeAllViews();
         ocrState.setText("Revisa los datos extraídos antes de comparar.");
         smsState.setText("Esperando texto seleccionado por ti.");verdict.setText("Todavía no hay una comparación.");
@@ -208,14 +212,14 @@ public class MainActivity extends Activity {
     private void updateSmsHint(){
         if(smsHint==null||reference==null)return;
         String ref=BankEngine.searchReference(reference.getText().toString());
-        smsHint.setText(ref==null?"Primero toma una foto o importa el comprobante para obtener su referencia.":
-            "Referencia: "+ref+"\nBusca el aviso de pago recibido en "+selected.label+". Copia solo ese SMS y pégalo aquí. Nunca copies códigos de seguridad.");
+        smsHint.setText(ref==null?"Primero toma, importa o comparte una fotografía para obtener la referencia.":
+            "Referencia: "+ref+"\nBusca el aviso de pago recibido en "+selected.label+". Copia solo ese SMS y pégalo aquí, o compártelo con CobroLab. La comparación es automática. Nunca copies códigos de seguridad.");
     }
     private void searchSms(){
         String ref=BankEngine.searchReference(reference.getText().toString());
         if(ref==null){smsState.setText("Primero toma la foto o importa el comprobante y revisa la referencia completa.");return;}
         // Clear any previous SMS so an old imported message is never mistaken for a new search result.
-        manualSms.setText("");lastCompare=false;demoMode=false;
+        manualSms.setText("");lastCompare=false;demoMode=false;pendingAutoCompare=false;
         // Explicit button action prepares only the search reference, not SMS data. It enables the fallback
         // when the user's messaging app does not expose a compatible search action or ignores the query.
         try{
@@ -263,13 +267,41 @@ public class MainActivity extends Activity {
         importSelectedSms(value);
     }
     private void receiveShared(Intent intent){
-        if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction())||!"text/plain".equals(intent.getType()))return;
-        CharSequence shared=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return;
+        String mime=intent.getType();
+        // Consume once: do not replay a share after activity recreation.
         setIntent(new Intent(this,MainActivity.class));
-        importSelectedSms(shared);
+        if(mime!=null&&mime.startsWith("image/")){
+            receiveSharedImage(intent);
+        }else if("text/plain".equals(mime)){
+            try{importSelectedSms(intent.getCharSequenceExtra(Intent.EXTRA_TEXT));}
+            catch(RuntimeException e){rejectImport("No se pudo leer el texto compartido.");}
+        }
+    }
+    private void receiveSharedImage(Intent intent){
+        Uri uri=null;
+        try{
+            ClipData clip=intent.getClipData();
+            if(clip!=null&&clip.getItemCount()>1){rejectSharedImage();return;}
+            if(Build.VERSION.SDK_INT>=33)uri=intent.getParcelableExtra(Intent.EXTRA_STREAM,Uri.class);
+            else{Object extra=intent.getParcelableExtra(Intent.EXTRA_STREAM);if(extra instanceof Uri)uri=(Uri)extra;}
+            Uri clipUri=clip!=null&&clip.getItemCount()==1?clip.getItemAt(0).getUri():null;
+            if(uri==null)uri=clipUri;
+            else if(clipUri!=null&&!uri.equals(clipUri)){rejectSharedImage();return;}
+            // Use only the selected content URI, never a path, URL or share caption.
+            if(uri==null||!"content".equals(uri.getScheme())||uri.getAuthority()==null){rejectSharedImage();return;}
+        }catch(RuntimeException e){rejectSharedImage();return;}
+        clear();imageBank=selected;
+        readImage(uri,null);
+        Toast.makeText(this,"Imagen compartida recibida. Leyendo comprobante…",Toast.LENGTH_SHORT).show();
+    }
+    private void rejectSharedImage(){
+        clear();receiptBlocked=true;
+        ocrState.setText("No se recibió una imagen única compatible. Abre una foto y compártela con CobroLab.");
+        verdict.setText("Falta un comprobante válido.");
     }
     private void rejectImport(String reason){
-        manualSms.setText("");demoMode=false;lastCompare=false;
+        manualSms.setText("");demoMode=false;lastCompare=false;pendingAutoCompare=false;
         smsState.setText(reason);verdict.setText("No hay un mensaje válido para comparar.");
     }
     private void importSelectedSms(CharSequence chosen){
@@ -286,7 +318,13 @@ public class MainActivity extends Activity {
             rejectImport("El texto no corresponde a un aviso de pago válido reconocido. No se guardó ni se mostró.");return;
         }
         manualSms.setText(value);demoMode=false;lastCompare=false;
-        analyze();verdict.setText("Mensaje preparado. Presiona Comparar.");
+        analyze();compareWhenReady();
+    }
+    private void compareWhenReady(){
+        if(ocrBusy){pendingAutoCompare=true;verdict.setText("Mensaje listo. Se comparará al terminar el OCR.");return;}
+        BankEngine.Receipt receipt=BankEngine.enteredDetails(amount.getText().toString(),reference.getText().toString(),date.getText().toString(),proofTime.getText().toString(),receiverBank.getText().toString(),originBank.getText().toString(),payerPhone.getText().toString());
+        if(!receiptBlocked&&receipt.basic()){compare();return;}
+        verdict.setText(receiptBlocked?"Comprobante no apto. Selecciona otra imagen.":"Mensaje preparado. Revisa los datos esenciales del comprobante y presiona Comparar.");
     }
     private BankEngine.Payment analyze(){
         BankEngine.Payment p=BankEngine.parseIncoming(selected,manualSms.getText().toString());
@@ -335,7 +373,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.7.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.8.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
