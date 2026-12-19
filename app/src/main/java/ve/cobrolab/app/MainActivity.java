@@ -33,6 +33,7 @@ public class MainActivity extends Activity {
     private Button imageStepButton, imageResultButton, continueSmsButton, searchButton, pasteButton, manualSearchButton;
     private int currentStep=1;
     private android.graphics.Bitmap receiptPreview;
+    private ReceiptFraming.Frame receiptFrame;
     private BankEngine.Comparison comparisonSnapshot;
     private BankEngine.Receipt comparedReceipt;
     private Dialog viewerDialog, zoomDialog;
@@ -509,9 +510,15 @@ public class MainActivity extends Activity {
                 android.graphics.Bitmap loaded=null;
                 try{loaded=ReceiptPreview.load(this,uri);}catch(Exception|OutOfMemoryError ignored){}
                 final android.graphics.Bitmap preview=loaded;
+                ReceiptFraming.Frame detected=null;
+                if(preview!=null)try{
+                    detected=ReceiptFraming.find(preview.getWidth(),preview.getHeight(),
+                        (y,pixels)->preview.getPixels(pixels,0,preview.getWidth(),0,y,preview.getWidth(),1));
+                }catch(RuntimeException|OutOfMemoryError ignored){}
+                final ReceiptFraming.Frame frame=detected;
                 runOnUiThread(()->{
                     if(!readingCurrent(request,receiving)){if(preview!=null)preview.recycle();if(temporary!=null)temporary.delete();return;}
-                    receiptPreview=preview;refreshViewerButtons();
+                    receiptPreview=preview;receiptFrame=frame;refreshViewerButtons();
                     startImageOcr(uri,temporary,request,receiving);
                 });
             });
@@ -731,7 +738,7 @@ public class MainActivity extends Activity {
         if(viewerDialog!=null){viewerDialog.dismiss();viewerDialog=null;}
     }
     private void forgetPreview(){
-        dismissViewer();receiptPreview=null;refreshViewerButtons();
+        dismissViewer();receiptPreview=null;receiptFrame=null;refreshViewerButtons();
     }
     private void showViewer(){
         if(receiptPreview==null||isFinishing()||isDestroyed())return;
@@ -745,9 +752,15 @@ public class MainActivity extends Activity {
         header.addView(heading,new LinearLayout.LayoutParams(0,-2,1f));
         Button close=button("Cerrar",false,()->dialog.dismiss());header.addView(close,new LinearLayout.LayoutParams(dp(82),dp(45)));
         panel.addView(header);
-        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);image.setImageBitmap(receiptPreview);
-        image.setBackground(shape(PAPER,LINE));image.setContentDescription("Imagen original del comprobante");
-        int previewHeight=Math.min(dp(280),Math.max(dp(150),getResources().getDisplayMetrics().heightPixels/3));
+        ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        // Framing only affects this preview. Ampliar imagen always opens
+        // the complete original bitmap and preserves every edge.
+        ReceiptFraming.Frame frame=receiptFrame==null?new ReceiptFraming.Frame(0,receiptPreview.getHeight()):receiptFrame;
+        image.setImageDrawable(new ReceiptFrameDrawable(receiptPreview,frame));
+        image.setPadding(dp(3),dp(3),dp(3),dp(3));
+        image.setClipToOutline(true);
+        image.setBackground(shape(PAPER,LINE));image.setContentDescription("Vista previa del comprobante. Toca para ver la imagen original completa.");
+        int previewHeight=Math.min(dp(320),Math.max(dp(150),(int)(getResources().getDisplayMetrics().heightPixels*.36f)));
         panel.addView(image,new LinearLayout.LayoutParams(-1,previewHeight));image.setOnClickListener(v->showZoom());
         panel.addView(button("Ampliar imagen",false,()->showZoom()));
         ScrollView details=new ScrollView(this);details.setFillViewport(false);

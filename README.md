@@ -1,4 +1,4 @@
-# CuadraYA 0.21.0 — Validación Android
+# CuadraYA 0.22.0 — Validación Android
 
 CuadraYA compara los datos visibles de un capture de Pago Móvil con el texto de un SMS bancario que el comerciante copia o comparte. No tiene conexión bancaria, no procesa pagos y no confirma abonos. Esta distribución privada está destinada a validar el funcionamiento con los bancos de Venezuela antes de publicar la aplicación.
 
@@ -6,7 +6,7 @@ CuadraYA compara los datos visibles de un capture de Pago Móvil con el texto de
 1. Instala el APK únicamente si el dispositivo lo permite. Mantén Play Protect activado; si hay una advertencia de seguridad o bloqueo, detén la instalación y avisa al desarrollador.
 2. Lee el aviso inicial y pulsa **Entendido, empezar**. Se recuerda la aceptación localmente.
 3. En **Banco receptor**, elige el banco donde recibes tus pagos. El código de cuatro dígitos identifica la institución, no es un número de remitente SMS. La selección queda guardada.
-4. En **Comprobante del cliente**, toma una fotografía, sube un capture o busca una imagen local de WhatsApp. También puedes compartir una imagen desde WhatsApp o el álbum con CuadraYA. El OCR se ejecuta en el dispositivo y los datos quedan visibles, sin edición. Acerca el teléfono y evita reflejos cuando falten datos esenciales. El visor muestra la imagen seleccionada. Pulsa **Continuar (SMS banco)** para avanzar cuando la referencia sea legible.
+4. En **Comprobante del cliente**, toma una fotografía, sube un capture o busca una imagen local de WhatsApp. También puedes compartir una imagen desde WhatsApp o el álbum con CuadraYA. El OCR se ejecuta en el dispositivo y los datos quedan visibles, sin edición. Acerca el teléfono y evita reflejos cuando falten datos esenciales. El visor ajusta la vista previa al área útil sin deformar la imagen, reduciendo únicamente bandas negras exteriores que reconozca como vacías. La imagen original completa sigue disponible al pulsar Ampliar imagen. El ajuste visual no interviene en el OCR. Pulsa **Continuar (SMS banco)** para avanzar cuando la referencia sea legible.
 5. Pulsa **Buscar SMS por referencia**. CuadraYA envía la referencia exacta al buscador de la app de Mensajes predeterminada si admite esa acción. Si no, hay una alternativa manual. Selecciona únicamente el SMS del pago recibido, cópialo, vuelve a CuadraYA y toca **Pegar mensaje copiado** (o compártelo con CuadraYA).
 6. La comparación aparece automáticamente: muestra los seis criterios, los valores de ambas fuentes y el porcentaje, aunque coincidan al 100 %. Si un dato no consta o un teléfono está parcialmente oculto, no se considera coincidencia completa. El banco del pagador es informativo. El botón del visor permite ampliar la imagen y ver la comparación.
 7. Confirma los movimientos de tu cuenta desde la banca antes de entregar un producto o servicio. Pulsa **Listo / Nueva comparación** para empezar de nuevo.
