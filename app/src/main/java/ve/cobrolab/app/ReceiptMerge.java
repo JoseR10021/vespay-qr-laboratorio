@@ -1,6 +1,11 @@
 package ve.cobrolab.app;
 
-/** Merge two OCR readings of the same photograph, without guessing conflicting values. */
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Function;
+
+/** Merge independent OCR transcriptions; any conflicting field remains unknown, even after a third pass. */
 final class ReceiptMerge {
     private ReceiptMerge(){}
     static boolean complete(BankEngine.Receipt r){
@@ -13,29 +18,36 @@ final class ReceiptMerge {
     }
     private static final class MergeState {
         boolean conflict=false;
-        String choose(String a,String b){
-            if(a==null)return b;
-            if(b==null)return a;
-            if(a.equalsIgnoreCase(b))return a;
-            conflict=true;return null;
+        String choose(List<BankEngine.Receipt> receipts,Function<BankEngine.Receipt,String> field,boolean bank){
+            String found=null;
+            for(BankEngine.Receipt r:receipts){
+                String v=field.apply(r);
+                if(v==null)continue;
+                if(bank){String name=BankEngine.bankName(v);if(name!=null)v=name;}
+                if(found==null)found=v;
+                else if(!found.equalsIgnoreCase(v)){conflict=true;return null;}
+            }
+            return found;
         }
-        long money(long a,long b){
-            if(a<=0)return b;
-            if(b<=0||a==b)return a;
-            conflict=true;return -1;
-        }
-        String bank(String a,String b){
-            String ka=BankEngine.bankName(a),kb=BankEngine.bankName(b);
-            if(ka!=null&&ka.equals(kb))return ka;
-            return choose(a,b);
+        long money(List<BankEngine.Receipt> receipts){
+            long found=-1;
+            for(BankEngine.Receipt r:receipts)if(r.cents>0){
+                if(found<=0)found=r.cents;else if(found!=r.cents){conflict=true;return -1;}
+            }
+            return found;
         }
     }
-    static Result combine(BankEngine.Receipt a,BankEngine.Receipt b){
-        if(a==null)return new Result(b,false);
-        if(b==null)return new Result(a,false);
+    static Result combine(BankEngine.Receipt a,BankEngine.Receipt b){return combineAll(Arrays.asList(a,b));}
+    static Result combineAll(List<BankEngine.Receipt> readings){
+        List<BankEngine.Receipt> receipts=new ArrayList<>();
+        for(BankEngine.Receipt r:readings)if(r!=null)receipts.add(r);
+        if(receipts.isEmpty())return new Result(null,false);
+        if(receipts.size()==1)return new Result(receipts.get(0),false);
         MergeState m=new MergeState();
-        BankEngine.Receipt merged=new BankEngine.Receipt(m.money(a.cents,b.cents),m.choose(a.reference,b.reference),
-            m.choose(a.date,b.date),m.choose(a.time,b.time),m.bank(a.receiver,b.receiver),m.bank(a.origin,b.origin),m.choose(a.payerPhone,b.payerPhone));
-        return new Result(merged,m.conflict);
+        BankEngine.Receipt result=new BankEngine.Receipt(m.money(receipts),
+            m.choose(receipts,r->r.reference,false),m.choose(receipts,r->r.date,false),
+            m.choose(receipts,r->r.time,false),m.choose(receipts,r->r.receiver,true),
+            m.choose(receipts,r->r.origin,true),m.choose(receipts,r->r.payerPhone,false));
+        return new Result(result,m.conflict);
     }
 }

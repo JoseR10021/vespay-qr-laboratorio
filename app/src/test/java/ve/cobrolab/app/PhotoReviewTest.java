@@ -22,4 +22,11 @@ public class PhotoReviewTest {
         assertTrue(PhotoReview.prompt(true,null));
         assertEquals(Arrays.asList("monto","referencia","fecha"),PhotoReview.missingEssentials(null));
     }
+    @Test public void cappedRetriesOnlyForIncompleteReadings(){
+        BankEngine.Receipt basic=new BankEngine.Receipt(1234,"00123456","2026-12-01",null,null,null,null);
+        BankEngine.Receipt complete=new BankEngine.Receipt(1234,"00123456","2026-12-01","10:15","Banesco","Mercantil","04000000000");
+        assertFalse(PhotoReview.shouldRetry(0,complete));
+        assertTrue(PhotoReview.shouldRetry(0,basic));assertFalse(PhotoReview.shouldRetry(1,basic));
+        assertTrue(PhotoReview.shouldRetry(0,null));assertTrue(PhotoReview.shouldRetry(1,null));assertFalse(PhotoReview.shouldRetry(2,null));
+    }
 }

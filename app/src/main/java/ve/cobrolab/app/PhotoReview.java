@@ -13,6 +13,10 @@ final class PhotoReview {
         if(r==null||r.date==null)missing.add("fecha");
         return missing;
     }
+    static boolean shouldRetry(int pass,BankEngine.Receipt r){
+        if(pass==0)return !ReceiptMerge.complete(r);
+        return pass==1&&(r==null||!r.basic());
+    }
     static boolean prompt(boolean camera,BankEngine.Receipt r){
         return camera&&!missingEssentials(r).isEmpty();
     }

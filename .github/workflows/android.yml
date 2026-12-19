@@ -47,18 +47,18 @@ jobs:
           grep -q 'image/\*' /tmp/manifest.txt
           grep -q 'text/plain' /tmp/manifest.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/badging.txt
-          grep -Fq "package: name='ve.cobrolab.app' versionCode='22'" /tmp/badging.txt
+          grep -Fq "package: name='ve.cobrolab.app' versionCode='23'" /tmp/badging.txt
           grep -Fq "application-label:'CuadraYA'" /tmp/badging.txt
           grep -q 'application-icon-' /tmp/badging.txt
           mkdir -p entrega
-          cp "$APK" entrega/CuadraYA-0.22.0.apk
+          cp "$APK" entrega/CuadraYA-0.23.0.apk
           cp README.md entrega/
           cd entrega
-          sha256sum CuadraYA-0.22.0.apk > SHA256.txt
+          sha256sum CuadraYA-0.23.0.apk > SHA256.txt
       - name: Guardar APK y guía
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.22.0-Android
+          name: CuadraYA-0.23.0-Android
           path: entrega/
           if-no-files-found: error
           retention-days: 7

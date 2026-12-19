@@ -41,6 +41,7 @@ public class MainActivity extends Activity {
     private BankEngine.Receipt currentReceipt;
     private BankEngine.Payment currentSms;
     private String lastSearchAction;
+    private long clipboardStartedAt=System.currentTimeMillis();
     private TextView bankNote, verdict, ocrState, smsState, smsHint;
     private Spinner selector;
     private TextRecognizer recognizer;
@@ -91,6 +92,7 @@ public class MainActivity extends Activity {
         Button photo=button("Tomar fotografía",true,()->capture());
         photo.setMinHeight(dp(54));
         proof.addView(photo);
+        proof.addView(txt("Si fotografías otra pantalla, toca los números para enfocar y evita los reflejos.",12,MUTED,false));
         LinearLayout sources=new LinearLayout(this);sources.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams sourcesParams=new LinearLayout.LayoutParams(-1,-2);sourcesParams.topMargin=dp(7);
         Button gallery=button("Subir capture",false,()->pick());
@@ -434,7 +436,7 @@ public class MainActivity extends Activity {
     }
     private void showRetake(BankEngine.Receipt r){
         String missing=r==null?"":"Falta por reconocer: "+String.join(", ",PhotoReview.missingEssentials(r))+".\n\n";
-        showPhotoReview("Necesitamos una foto más clara",missing+"Acerca el teléfono, encuadra el comprobante completo y evita reflejos. Luego vuelve a tomar la fotografía.",r!=null);
+        showPhotoReview("Necesitamos una foto más clara",missing+"Encuadra el comprobante completo, acerca el teléfono, toca los números para enfocar y espera a que se vean nítidos. Evita reflejos y usa la cámara sin flash al fotografiar otra pantalla.",r!=null);
     }
     private void finishReceipt(int request,BankEngine.Bank receiving,BankEngine.Receipt r,boolean retried,boolean conflict){
         if(!readingCurrent(request,receiving))return;
@@ -449,7 +451,7 @@ public class MainActivity extends Activity {
         String message=r.basic()?"Datos esenciales extraídos. Consulta los datos y pulsa Continuar (SMS banco).":
             r.reference==null?"OCR parcial. No se pudo identificar la referencia con seguridad. Captura o importa otra imagen para continuar.":
             "OCR parcial. Los datos no identificados quedan sin comparar. Puedes repetir la imagen o continuar.";
-        if(retried)message="Doble lectura automática. "+message;
+        if(retried)message="Lecturas automáticas de la foto. "+message;
         if(conflict)message="Lecturas diferentes: los campos dudosos quedan sin identificar. "+message;
         ocrState.setText(message);
         verdict.setText("Comprobante listo. Busca y pega el SMS en el paso 3.");
@@ -464,40 +466,59 @@ public class MainActivity extends Activity {
         verdict.setText("Falta un comprobante legible.");
         if(currentStep==2&&request==cameraImageSequence)showRetake(null);
     }
-    private void retryPhoto(File photo,int request,BankEngine.Bank receiving,BankEngine.Receipt first){
-        ocrState.setText("Mejorando el contraste de la foto y reintentando automáticamente…");
+    // Camera-only pipeline. Retain the file until the final pass; process one
+    // bounded bitmap at a time and never overwrite conflicting OCR evidence.
+    private void cameraPass(File photo,int request,BankEngine.Bank receiving,List<BankEngine.Receipt> readings,int pass){
+        if(!readingCurrent(request,receiving)){photo.delete();return;}
+        PhotoEnhancer.Mode mode=PhotoEnhancer.Mode.values()[pass];
+        if(pass==1)ocrState.setText("Mejorando el contraste y leyendo de nuevo…");
+        if(pass==2)ocrState.setText("Ajustando la lectura de la pantalla en la misma foto…");
         try{
             photoWorker.execute(()->{
-                android.graphics.Bitmap enhanced=null;
-                try{enhanced=PhotoEnhancer.prepare(photo);}catch(Exception|OutOfMemoryError ignored){}
-                finally{photo.delete();}
-                final android.graphics.Bitmap bitmap=enhanced;
+                android.graphics.Bitmap decoded=null;
+                try{decoded=PhotoEnhancer.prepare(photo,mode);}catch(Exception|OutOfMemoryError ignored){}
+                final android.graphics.Bitmap bitmap=decoded;
                 runOnUiThread(()->{
-                    if(!readingCurrent(request,receiving)){if(bitmap!=null)bitmap.recycle();return;}
-                    if(bitmap==null){if(first==null)imageFailed(request,receiving);else finishReceipt(request,receiving,first,false,false);return;}
+                    if(!readingCurrent(request,receiving)){if(bitmap!=null)bitmap.recycle();photo.delete();return;}
+                    if(bitmap==null){nextCameraPass(photo,request,receiving,readings,pass);return;}
                     try{
-                        recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnSuccessListener(resultText->{
-                            if(!readingCurrent(request,receiving))return;
-                            BankEngine.Receipt second=parseOcr(resultText);
-                            // A rejection in either reading blocks comparison; never overwrite it with another reading.
-                            if(second==null){finishReceipt(request,receiving,null,true,false);return;}
-                            ReceiptMerge.Result merged=ReceiptMerge.combine(first,second);
-                            finishReceipt(request,receiving,merged.receipt,true,merged.conflict);
-                        }).addOnFailureListener(err->{
-                            if(first==null)imageFailed(request,receiving);else finishReceipt(request,receiving,first,false,false);
-                        }).addOnCompleteListener(t->bitmap.recycle());
-                    }catch(RuntimeException e){
-                        bitmap.recycle();if(first==null)imageFailed(request,receiving);else finishReceipt(request,receiving,first,false,false);
+                        recognizer.process(InputImage.fromBitmap(bitmap,0)).addOnCompleteListener(task->{
+                            try{
+                                if(!readingCurrent(request,receiving)){photo.delete();return;}
+                                if(task.isSuccessful()){
+                                    BankEngine.Receipt receipt=parseOcr(task.getResult());
+                                    // A rejected/unsafe transcription never becomes valid by enhancement.
+                                    if(receipt==null){photo.delete();finishReceipt(request,receiving,null,pass>0,false);return;}
+                                    readings.add(receipt);
+                                }
+                            }catch(RuntimeException e){
+                                photo.delete();imageFailed(request,receiving);return;
+                            }finally{bitmap.recycle();}
+                            nextCameraPass(photo,request,receiving,readings,pass);
+                        });
+                    }catch(RuntimeException|OutOfMemoryError e){
+                        bitmap.recycle();nextCameraPass(photo,request,receiving,readings,pass);
                     }
                 });
             });
-        }catch(java.util.concurrent.RejectedExecutionException e){
-            photo.delete();if(first==null)imageFailed(request,receiving);else finishReceipt(request,receiving,first,false,false);
+        }catch(java.util.concurrent.RejectedExecutionException e){photo.delete();imageFailed(request,receiving);}
+    }
+    private void nextCameraPass(File photo,int request,BankEngine.Bank receiving,List<BankEngine.Receipt> readings,int pass){
+        if(!readingCurrent(request,receiving)){photo.delete();return;}
+        ReceiptMerge.Result merged=ReceiptMerge.combineAll(readings);
+        // Try contrast for an incomplete first reading. A third, screen-oriented
+        // pass is only needed if the essential data remain missing.
+        if(PhotoReview.shouldRetry(pass,merged.receipt)){
+            cameraPass(photo,request,receiving,readings,pass+1);return;
         }
+        photo.delete();
+        if(merged.receipt==null)imageFailed(request,receiving);
+        else finishReceipt(request,receiving,merged.receipt,pass>0,merged.conflict);
     }
     private void readImage(Uri uri,File temporary){
         dismissPhotoReview();dismissWhatsAppChoice();
         final int request=++imageSequence;
+        clipboardStartedAt=System.currentTimeMillis();
         cameraImageSequence=temporary!=null?request:-1;
         final BankEngine.Bank receiving=imageBank==null?selected:imageBank;
         // New transaction: do not reuse old SMS or fields.
@@ -525,25 +546,15 @@ public class MainActivity extends Activity {
         }catch(java.util.concurrent.RejectedExecutionException e){if(temporary!=null)temporary.delete();imageFailed(request,receiving);}
     }
     private void startImageOcr(Uri uri,File temporary,int request,BankEngine.Bank receiving){
+        if(temporary!=null){cameraPass(temporary,request,receiving,new ArrayList<>(),0);return;}
+        // Imported screenshots retain their original OCR pipeline.
         try{
             InputImage img=InputImage.fromFilePath(this,uri);
             recognizer.process(img).addOnSuccessListener(resultText->{
-                if(!readingCurrent(request,receiving)){if(temporary!=null)temporary.delete();return;}
-                BankEngine.Receipt first=parseOcr(resultText);
-                if(temporary!=null&&first!=null&&!ReceiptMerge.complete(first)){
-                    retryPhoto(temporary,request,receiving,first);
-                }else{
-                    if(temporary!=null)temporary.delete();
-                    finishReceipt(request,receiving,first,false,false);
-                }
-            }).addOnFailureListener(err->{
-                if(!readingCurrent(request,receiving)){if(temporary!=null)temporary.delete();return;}
-                if(temporary!=null)retryPhoto(temporary,request,receiving,null);else imageFailed(request,receiving);
-            });
-        }catch(Exception|OutOfMemoryError e){
-            if(temporary!=null&&readingCurrent(request,receiving))retryPhoto(temporary,request,receiving,null);
-            else{if(temporary!=null)temporary.delete();imageFailed(request,receiving);}
-        }
+                if(!readingCurrent(request,receiving))return;
+                finishReceipt(request,receiving,parseOcr(resultText),false,false);
+            }).addOnFailureListener(err->imageFailed(request,receiving));
+        }catch(Exception|OutOfMemoryError e){imageFailed(request,receiving);}
     }
     private void clearReceiptFields(){currentReceipt=null;if(amount!=null)for(TextView f:new TextView[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("No consta");updateSmsHint();}
     private void fillReceipt(BankEngine.Receipt r){
@@ -560,7 +571,7 @@ public class MainActivity extends Activity {
     }
     private void clear(){
         dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();searchActionState(false);cameraImageSequence=-1;
-        imageSequence++;ocrBusy=false;receiptBlocked=false;pendingAutoCompare=false;
+        imageSequence++;clipboardStartedAt=System.currentTimeMillis();ocrBusy=false;receiptBlocked=false;pendingAutoCompare=false;
         clearReceiptFields();clearSelectedSms();
         ocrState.setText("Selecciona o fotografía el capture del pago.");
         smsState.setText("Sin SMS para comparar. Busca el mensaje del banco y pega el texto.");verdict.setText("Todavía no hay una comparación.");
@@ -579,6 +590,8 @@ public class MainActivity extends Activity {
             smsState.setText("Falta un comprobante con referencia legible.");return;
         }
         searchActionState(true);manualSearchButton.setVisibility(View.GONE);
+        clipboardStartedAt=System.currentTimeMillis();
+        copySearchReference(ref);
         clearSelectedSms();pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
         String pkg=null;
         try{pkg=Telephony.Sms.getDefaultSmsPackage(this);}catch(SecurityException ignored){}
@@ -586,7 +599,7 @@ public class MainActivity extends Activity {
         String first=GOOGLE_SEARCH.equals(lastSearchAction)?Intent.ACTION_SEARCH:GOOGLE_SEARCH;
         String second=GOOGLE_SEARCH.equals(first)?Intent.ACTION_SEARCH:GOOGLE_SEARCH;
         if(pkg!=null&&(launchMessagingSearch(pkg,first,ref)||launchMessagingSearch(pkg,second,ref))){
-            smsState.setText("Referencia enviada al buscador de Mensajes. Copia el SMS encontrado y vuelve para pegarlo.");
+            smsState.setText("Referencia enviada a Mensajes. Copia el SMS completo encontrado y regresa para pegarlo.");
             return;
         }
         smsState.setText("La aplicación de Mensajes instalada no ofrece una búsqueda directa compatible. Puedes usar la opción manual si lo necesitas.");
@@ -612,10 +625,9 @@ public class MainActivity extends Activity {
             startActivity(i);lastSearchAction=action;return true;
         }catch(ActivityNotFoundException|SecurityException e){return false;}
     }
-    private void manualSmsSearch(){
-        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
-        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
-        // Only this explicit fallback copies the reference, not the normal search.
+    // A user-triggered search deliberately places the NEW reference on the clipboard.
+    // This replaces the old SMS without reading any clipboard data in the background.
+    private void copySearchReference(String ref){
         try{
             ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
             if(clipboard!=null){ClipData clip=ClipData.newPlainText("Referencia para buscar",ref);
@@ -623,6 +635,13 @@ public class MainActivity extends Activity {
                 clipboard.setPrimaryClip(clip);
             }
         }catch(SecurityException ignored){}
+    }
+    private void manualSmsSearch(){
+        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
+        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
+        clipboardStartedAt=System.currentTimeMillis();
+        clearSelectedSms();pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
+        copySearchReference(ref);
         String pkg=null;
         try{pkg=Telephony.Sms.getDefaultSmsPackage(this);}catch(SecurityException ignored){}
         try{
@@ -632,12 +651,24 @@ public class MainActivity extends Activity {
         }catch(ActivityNotFoundException|SecurityException e){smsState.setText("No se pudo abrir Mensajes. Selecciona el aviso bancario desde la aplicación de tu teléfono.");}
     }
     private void pasteSelectedSms(){
-        // Clipboard access is limited to this explicit user action while the app is in the foreground.
-        ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
-        if(clip==null||clip.getItemCount()!=1){rejectImport("No hay un mensaje de texto único copiado. Abre Mensajes y copia el aviso del pago.");return;}
-        CharSequence value=clip.getItemAt(0).getText();
-        importSelectedSms(value);
+        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
+        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
+            rejectImport("Primero necesitas un comprobante con la referencia legible.");return;
+        }
+        // Clipboard access is limited to this explicit action while the app is in the foreground.
+        try{
+            ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
+            if(clip==null||clip.getItemCount()!=1){rejectImport("No hay un SMS único copiado. Abre Mensajes y copia el aviso del pago.");return;}
+            CharSequence value=clip.getItemAt(0).getText();
+            if(ClipboardFreshness.referenceOnly(value,ref)){
+                rejectImport("Solo está copiada la referencia de búsqueda. Copia el SMS completo desde Mensajes y vuelve a pegarlo.");return;
+            }
+            if(!ClipboardFreshness.fresh(clip.getDescription().getTimestamp(),clipboardStartedAt,System.currentTimeMillis())){
+                rejectImport("Ese texto no se copió durante esta comparación. Busca el nuevo SMS y cópialo otra vez, o compártelo directamente con CuadraYA.");return;
+            }
+            importSelectedSms(value);
+        }catch(SecurityException e){rejectImport("No se pudo leer el portapapeles. Copia nuevamente el SMS o compártelo con CuadraYA.");}
     }
     private void receiveShared(Intent intent){
         if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return;
