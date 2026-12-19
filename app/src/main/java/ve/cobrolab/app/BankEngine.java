@@ -147,6 +147,17 @@ public final class BankEngine {
         if(normalizePhone(r)!=null)return null;
         return new Payment(bank,c,r,d,tm,smsPayerPhone(bank,t));
     }
+    /** Identify another bank only when its incoming-payment format is unambiguous. */
+    static Bank otherIncomingBank(Bank configured,String raw){
+        if(configured==null||raw==null||raw.length()>800||parseIncoming(configured,raw)!=null)return null;
+        Bank detected=null;
+        for(Bank candidate:Bank.values()){
+            if(candidate==configured||parseIncoming(candidate,raw)==null)continue;
+            if(detected!=null)return null;
+            detected=candidate;
+        }
+        return detected;
+    }
     // Conservative fallback for newly catalogued banks. Do not assign bank
     // identity from the merchant's selection or a payer-bank mention.
     private static boolean genericIncoming(Bank bank,String t){

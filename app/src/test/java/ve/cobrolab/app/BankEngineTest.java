@@ -9,6 +9,28 @@ public class BankEngineTest {
     private static final String BAN2="BANESCO REGISTRO: Pago recibido a traves de Pago Movil por Bs.1750.00 el 18/12/2026; 10:46 REF 000000000103.";
     private static final String MER="Mercantil informa, ha recibido un Tpago por Bs. 1148,00 desde el celular 04000000000. Numero de referencia: 000000000104, el 18/12/2026 a las 07:36 AM";
     private static final String CAR="Bancaribe Mi Pago: pago recibido por Bs. 125,50. Referencia: 000000000105 el 18/12/2026 10:15";
+    @Test public void wrongBankNoticeNamesConfiguredAndDetectedBank(){
+        assertEquals(Bank.BANESCO,otherIncomingBank(Bank.BDV,BAN));
+        assertEquals(Bank.BANESCO,otherIncomingBank(Bank.BDV,BAN2));
+        assertEquals(Bank.BDV,otherIncomingBank(Bank.BANESCO,BDV));
+        assertEquals(Bank.MERCANTIL,otherIncomingBank(Bank.BDV,MER));
+        assertEquals(Bank.BANCARIBE,otherIncomingBank(Bank.BDV,CAR));
+        assertNull(parseIncoming(Bank.BDV,BAN));
+    }
+    @Test public void noWrongBankNoticeForValidUnknownOrUnsafeSms(){
+        assertNull(otherIncomingBank(Bank.BANESCO,BAN));
+        assertNull(otherIncomingBank(Bank.BDV,BDV));
+        assertNull(otherIncomingBank(Bank.BDV,"Texto sin formato bancario"));
+        assertNull(otherIncomingBank(Bank.BDV,BAN+" Clave 123456"));
+        assertNull(otherIncomingBank(Bank.BDV,BAN+" rechazado"));
+        assertNull(otherIncomingBank(Bank.BDV,null));
+    }
+    @Test public void ambiguousWrongBankNoticeDoesNotGuess(){
+        String ambiguous=BAN+" Mercantil informa, ha recibido un Tpago";
+        assertNotNull(parseIncoming(Bank.BANESCO,ambiguous));
+        assertNotNull(parseIncoming(Bank.MERCANTIL,ambiguous));
+        assertNull(otherIncomingBank(Bank.BDV,ambiguous));
+    }
     @Test public void bdv(){Payment p=parseIncoming(Bank.BDV,BDV);assertNotNull(p);assertEquals(3000,p.cents);assertEquals("000000000101",p.reference);assertEquals("2026-12-18",p.date);assertEquals("18:16",p.time);}
     @Test public void banescoBoth(){assertEquals(12327,parseIncoming(Bank.BANESCO,BAN).cents);assertEquals(175000,parseIncoming(Bank.BANESCO,BAN2).cents);}
     @Test public void mercantil(){Payment p=parseIncoming(Bank.MERCANTIL,MER);assertEquals(114800,p.cents);assertEquals("07:36",p.time);}

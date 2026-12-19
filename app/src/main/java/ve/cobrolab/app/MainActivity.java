@@ -36,7 +36,7 @@ public class MainActivity extends Activity {
     private ReceiptFraming.Frame receiptFrame;
     private BankEngine.Comparison comparisonSnapshot;
     private BankEngine.Receipt comparedReceipt;
-    private Dialog viewerDialog, zoomDialog, keyboardPasteDialog;
+    private Dialog viewerDialog, zoomDialog, keyboardPasteDialog, bankNoticeDialog;
     private TextView amount, reference, date, proofTime, receiverBank, originBank, payerPhone, manualSms;
     private BankEngine.Receipt currentReceipt;
     private BankEngine.Payment currentSms;
@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(26),dp(460)),-2);}
     }
     private void showStep(int step){
-        if(step!=3)dismissKeyboardPaste();
+        if(step!=3){dismissKeyboardPaste();dismissBankNotice();}
         currentStep=step;
         bankStep.setVisibility(step==1?View.VISIBLE:View.GONE);
         proofStep.setVisibility(step==2?View.VISIBLE:View.GONE);
@@ -568,7 +568,7 @@ public class MainActivity extends Activity {
         updateSmsHint();refreshViewerButtons();
     }
     private void clearSelectedSms(){
-        clipboardReadSequence++;dismissKeyboardPaste();
+        clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();
         if(keyboardPasteButton!=null)keyboardPasteButton.setVisibility(View.GONE);
         currentSms=null;
         if(manualSms!=null)manualSms.setText("");
@@ -743,6 +743,10 @@ public class MainActivity extends Activity {
                     // The keyboard selection has unknown copy time. Bind it to the
                     // current receipt, rather than automatically importing old history.
                     BankEngine.Payment parsed=BankEngine.parseIncoming(receiving,value);
+                    if(parsed==null){
+                        BankEngine.Bank detected=BankEngine.otherIncomingBank(receiving,value);
+                        if(detected!=null){rejectWrongBank(detected);return;}
+                    }
                     if(!ClipboardFreshness.sameReceipt(currentReceipt,parsed,receiving)){
                         rejectClipboard("Ese SMS del teclado no coincide con la referencia y fecha del comprobante actual o no tiene un formato reconocido. Copia el aviso correcto desde Mensajes.");return;
                     }
@@ -806,8 +810,47 @@ public class MainActivity extends Activity {
         clearSelectedSms();pendingAutoCompare=false;
         smsState.setText(reason);verdict.setText("No hay un mensaje válido para comparar.");
     }
+    private void dismissBankNotice(){
+        if(bankNoticeDialog!=null){Dialog d=bankNoticeDialog;bankNoticeDialog=null;d.dismiss();}
+    }
+    private void addNoticeBank(LinearLayout panel,String label,BankEngine.Bank bank){
+        LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);
+        row.setBackground(shape(BG,LINE));row.setPadding(dp(13),dp(10),dp(13),dp(10));
+        row.addView(txt(label,13,MUTED,false));
+        TextView value=txt(bank.label,17,BRAND,true);value.setPadding(0,dp(3),0,0);row.addView(value);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);panel.addView(row,lp);
+    }
+    private void rejectWrongBank(BankEngine.Bank detected){
+        BankEngine.Bank configured=selected;
+        rejectImport("El mensaje no pertenece al banco receptor configurado ("+configured.label+"). El SMS corresponde a "+detected.label+". No se realizó la comparación.");
+        if(isFinishing()||isDestroyed())return;
+        final Dialog dialog=new Dialog(this);bankNoticeDialog=dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(shape(PAPER,LINE));panel.setPadding(dp(20),dp(19),dp(20),dp(19));
+        panel.addView(txt("CuadraYA",13,BRAND,true));
+        TextView heading=txt("SMS de otro banco",22,BRAND,true);heading.setPadding(0,dp(9),0,dp(9));panel.addView(heading);
+        TextView message=txt("El mensaje no pertenece al banco configurado como receptor de tus pagos móviles.",16,INK,false);panel.addView(message);
+        addNoticeBank(panel,"Banco receptor configurado",configured);
+        addNoticeBank(panel,"Banco detectado en el SMS",detected);
+        TextView warning=txt("No se realizó la comparación. Busca un aviso de tu banco receptor o revisa el banco configurado.",14,INK,false);
+        warning.setBackground(shape(SMS_SURFACE,ACCENT));warning.setPadding(dp(12),dp(11),dp(12),dp(11));
+        LinearLayout.LayoutParams warningParams=new LinearLayout.LayoutParams(-1,-2);warningParams.topMargin=dp(12);panel.addView(warning,warningParams);
+        panel.addView(button("Entendido",true,()->dialog.dismiss()));
+        panel.addView(button("Revisar banco receptor",false,()->{dialog.dismiss();showStep(1);}));
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel,new ScrollView.LayoutParams(-1,-2));dialog.setContentView(scroll);
+        dialog.setCancelable(true);dialog.setOnDismissListener(d->{if(bankNoticeDialog==dialog)bankNoticeDialog=null;});
+        Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.48f);
+            window.setGravity(Gravity.CENTER);
+        }
+        dialog.show();
+        if(window!=null)window.setLayout(Math.min(dp(420),Math.max(dp(240),getResources().getDisplayMetrics().widthPixels-dp(40))),-2);
+    }
     private void importSelectedSms(CharSequence chosen){
-        clipboardReadSequence++;dismissKeyboardPaste();keyboardPasteButton.setVisibility(View.GONE);
+        clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();keyboardPasteButton.setVisibility(View.GONE);
         showStep(3);
         if(chosen==null||chosen.length()==0||chosen.length()>800){
             rejectImport("Texto vacío o demasiado largo. Copia solamente el SMS de un pago recibido.");return;
@@ -815,11 +858,8 @@ public class MainActivity extends Activity {
         String value=chosen.toString();
         BankEngine.Payment parsed=BankEngine.parseIncoming(selected,value);
         if(parsed==null){
-            for(BankEngine.Bank b:BankEngine.Bank.values()){
-                if(b!=selected&&BankEngine.parseIncoming(b,value)!=null){
-                    rejectImport("Este aviso corresponde a "+b.label+", no al banco seleccionado. Revisa el banco y vuelve a pegar el mensaje.");return;
-                }
-            }
+            BankEngine.Bank detected=BankEngine.otherIncomingBank(selected,value);
+            if(detected!=null){rejectWrongBank(detected);return;}
             rejectImport("No pudimos interpretar un aviso de pago recibido de este banco. Revisa que copiaste el SMS correcto. Si el formato no es compatible, verifica los movimientos en tu banca.");return;
         }
         invalidateComparison();currentSms=parsed;manualSms.setText(value);
@@ -921,5 +961,5 @@ public class MainActivity extends Activity {
         dialog.show();Window window=dialog.getWindow();
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));window.setLayout(-1,-1);}
     }
-    @Override public void onDestroy(){dismissKeyboardPaste();if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
+    @Override public void onDestroy(){dismissKeyboardPaste();dismissBankNotice();if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
 }
