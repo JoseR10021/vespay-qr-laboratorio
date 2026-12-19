@@ -3,33 +3,25 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ReceiptSearchGateTest {
-    @Test public void searchExactlyOnceForReceipt(){
-        ReceiptSearchGate g=new ReceiptSearchGate();g.queue(5);
-        assertTrue(g.consume(5,3,true,false,false,false));
-        assertFalse(g.consume(5,3,true,false,false,false));
+    @Test public void searchAllowedOnlyOnSmsStep(){
+        assertFalse(ReceiptSearchGate.canOpen(1,false,false,"00123456"));
+        assertFalse(ReceiptSearchGate.canOpen(2,false,false,"00123456"));
+        assertTrue(ReceiptSearchGate.canOpen(3,false,false,"00123456"));
     }
-    @Test public void waitsUntilForegroundAndOcrDone(){
-        ReceiptSearchGate g=new ReceiptSearchGate();g.queue(5);
-        assertFalse(g.consume(5,3,false,false,false,false));
-        assertTrue(g.queued());
-        assertFalse(g.consume(5,3,true,true,false,false));
-        assertTrue(g.consume(5,3,true,false,false,false));
+    @Test public void busyOcrCannotLaunch(){
+        assertFalse(ReceiptSearchGate.canOpen(3,true,false,"00123456"));
     }
-    @Test public void staleReceiptCannotTriggerSearch(){
-        ReceiptSearchGate g=new ReceiptSearchGate();g.queue(5);
-        assertFalse(g.consume(6,3,true,false,false,false));assertFalse(g.queued());
+    @Test public void blockedReceiptCannotLaunch(){
+        assertFalse(ReceiptSearchGate.canOpen(3,false,true,"00123456"));
     }
-    @Test public void noSearchIfUserLeftStep(){
-        ReceiptSearchGate g=new ReceiptSearchGate();g.queue(5);
-        assertFalse(g.consume(5,2,true,false,false,false));assertFalse(g.queued());
+    @Test public void noReferenceCannotLaunch(){
+        assertFalse(ReceiptSearchGate.canOpen(3,false,false,null));
     }
-    @Test public void noSearchIfMessageAlreadyChosenOrReceiptBlocked(){
-        ReceiptSearchGate g=new ReceiptSearchGate();g.queue(5);
-        assertFalse(g.consume(5,3,true,false,false,true));assertFalse(g.queued());
-        g.queue(5);assertFalse(g.consume(5,3,true,false,true,false));assertFalse(g.queued());
+    @Test public void mixedReferenceCannotLaunch(){
+        assertFalse(ReceiptSearchGate.canOpen(3,false,false,"Ref: 00123456"));
     }
-    @Test public void explicitCancelDisarms(){
-        ReceiptSearchGate g=new ReceiptSearchGate();g.queue(1);g.cancel();
-        assertFalse(g.consume(1,3,true,false,false,false));
+    @Test public void exactReferencePreservesLeadingZeros(){
+        assertEquals("00123456",BankEngine.searchReference("00123456"));
+        assertTrue(ReceiptSearchGate.canOpen(3,false,false,"00123456"));
     }
 }

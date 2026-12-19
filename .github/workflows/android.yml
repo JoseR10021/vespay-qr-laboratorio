@@ -47,14 +47,14 @@ jobs:
           grep -q 'image/\*' /tmp/manifest.txt
           grep -q 'text/plain' /tmp/manifest.txt
           mkdir -p entrega
-          cp "$APK" entrega/CobroLab-0.14.0.apk
+          cp "$APK" entrega/CobroLab-0.15.0.apk
           cp README.md entrega/
           cd entrega
-          sha256sum CobroLab-0.14.0.apk > SHA256.txt
+          sha256sum CobroLab-0.15.0.apk > SHA256.txt
       - name: Guardar APK y guía
         uses: actions/upload-artifact@v4
         with:
-          name: CobroLab-0.14.0-Android
+          name: CobroLab-0.15.0-Android
           path: entrega/
           if-no-files-found: error
           retention-days: 7
