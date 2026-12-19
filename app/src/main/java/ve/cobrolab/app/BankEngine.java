@@ -275,4 +275,8 @@ public final class BankEngine {
             new Check("Teléfono del pagador",r.payerPhone,s.payerPhone)
         ));
     }
+    /** Exact reference only; never construct a search out of the entire receipt or credentials. */
+    public static String searchReference(String raw){
+        if(raw==null)return null;String q=raw.trim();return q.matches("[0-9]{6,18}")?q:null;
+    }
 }

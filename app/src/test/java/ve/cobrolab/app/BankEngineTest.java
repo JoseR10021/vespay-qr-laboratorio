@@ -32,4 +32,6 @@ public class BankEngineTest {
     @Test public void manualEntryCanonical(){Receipt r=enteredDetails("30,00","000000000101","2026-12-18","6:16 PM","BDV","Banesco","+584000000000");assertTrue(compareDetails(r,parseIncoming(Bank.BDV,BDV)).allMatch());}
     @Test public void ambiguousBankNoMatch(){Receipt r=parseReceiptDetails(proof("Banco de Venezuela / Mercantil","18:16",null));assertNull(r.receiver);}
     @Test public void ambiguousTimeNotCompared(){Receipt r=parseReceiptDetails(proof("BDV","18:16",null)+"Hora: 18:17");assertNull(r.time);}
+    @Test public void searchReferencePreservesLeadingZeros(){assertEquals("000000000101",searchReference(" 000000000101 "));assertEquals("123456",searchReference("123456"));}
+    @Test public void searchRejectsMissingOrMixedContent(){assertNull(searchReference(null));assertNull(searchReference("12345"));assertNull(searchReference("ref: 000000000101"));assertNull(searchReference("1234567890123456789"));}
 }

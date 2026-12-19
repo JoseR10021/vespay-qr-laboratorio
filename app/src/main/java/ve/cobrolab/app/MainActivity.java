@@ -8,6 +8,9 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
+import android.provider.Telephony;
+import android.content.pm.ResolveInfo;
+import android.content.pm.PackageManager;
 import androidx.core.content.FileProvider;
 import java.io.File;
 import android.text.InputType;
@@ -46,7 +49,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.4",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.5",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -75,7 +78,7 @@ public class MainActivity extends Activity {
         proof.addView(txt("Teléfono del pagador (si aparece)",13,INK,true));payerPhone=field("No consta · no uses el del receptor",false);payerPhone.setInputType(InputType.TYPE_CLASS_PHONE);proof.addView(payerPhone);
         LinearLayout sms=card("3. Mensaje del banco");
         smsHint=txt("",14,MUTED,false);sms.addView(smsHint);
-        sms.addView(button("Abrir mensajes SMS",false,()->openMessages()));
+        sms.addView(button("Buscar SMS del pago",true,()->searchSms()));
         sms.addView(button("Pegar los datos",false,()->pasteSelectedSms()));
         manualSms=field("Pega solo el mensaje del pago recibido",true);sms.addView(manualSms);
         smsState=txt("Esperando texto seleccionado por ti.",13,MUTED,false);sms.addView(smsState);
@@ -206,20 +209,54 @@ public class MainActivity extends Activity {
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);receiveShared(intent);}
     private void updateSmsHint(){
         if(smsHint==null||reference==null)return;
-        String ref=reference.getText().toString().trim();
+        String ref=BankEngine.searchReference(reference.getText().toString());
         String senders=prefs.getString("senders_"+selected.name(),selected.candidateSenders);
-        String hint="Busca en Mensajes el aviso que recibiste de "+selected.label+".";
+        String hint="Busca el aviso de "+selected.label+".";
         if(!senders.isEmpty())hint+=" Remitentes de referencia: "+senders+".";
-        if(ref.matches("[0-9]{6,18}"))hint+=" Busca la referencia "+ref+".";
-        smsHint.setText(hint+" Copia solo el mensaje de pago, regresa y toca Pegar los datos. No copies claves ni códigos de seguridad.");
+        if(ref!=null)hint+=" Referencia a buscar: "+ref+".";else hint+=" Primero captura el comprobante o completa su referencia.";
+        smsHint.setText(hint+" El buscador de Mensajes recibirá la referencia si es compatible; si no, pégala en la lupa. Después copia solo el SMS del pago, vuelve y toca Pegar los datos. No copies claves ni códigos de seguridad.");
     }
-    private void openMessages(){
-        // Opens the user's messaging app; does not query SMS, send messages or inspect its UI.
+    private void searchSms(){
+        String ref=BankEngine.searchReference(reference.getText().toString());
+        if(ref==null){smsState.setText("Primero toma la foto o importa el comprobante y revisa la referencia completa.");return;}
+        // Clear any previous SMS so an old imported message is never mistaken for a new search result.
+        manualSms.setText("");lastCompare=false;demoMode=false;
+        // Explicit button action prepares only the search reference, not SMS data. It enables the fallback
+        // when the user's messaging app does not expose a compatible search action or ignores the query.
         try{
-            Intent launch=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MESSAGING);
+            ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
+            if(clipboard!=null){ClipData clip=ClipData.newPlainText("Referencia para buscar",ref);
+                if(Build.VERSION.SDK_INT>=33){PersistableBundle meta=new PersistableBundle();meta.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE,true);clip.getDescription().setExtras(meta);}
+                clipboard.setPrimaryClip(clip);
+            }
+        }catch(SecurityException ignored){}
+        String pkg=null;
+        try{pkg=Telephony.Sms.getDefaultSmsPackage(this);}catch(SecurityException ignored){}
+        // Neither the app nor the provider reads SMS: the default messaging app performs its own search.
+        if(pkg!=null&&(launchMessagingSearch(pkg,Intent.ACTION_SEARCH,ref)||launchMessagingSearch(pkg,"com.google.android.gms.actions.SEARCH_ACTION",ref))){
+            smsState.setText("Consulta enviada a Mensajes. Si no se abrió la búsqueda, pega la referencia preparada en la lupa. Después copia el SMS y vuelve.");
+            Toast.makeText(this,"Si no ves resultados, pega la referencia en la lupa de Mensajes.",Toast.LENGTH_LONG).show();return;
+        }
+        smsState.setText("Búsqueda directa no disponible en esta app de Mensajes. Referencia preparada: pégala en la lupa, copia el SMS y vuelve.");
+        Toast.makeText(this,"Pega la referencia en la lupa de Mensajes. Luego copia el SMS del pago.",Toast.LENGTH_LONG).show();
+        openMessages(pkg);
+    }
+    private boolean launchMessagingSearch(String pkg,String action,String query){
+        Intent i=new Intent(action).setPackage(pkg).putExtra(SearchManager.QUERY,query);
+        try{
+            ResolveInfo target=getPackageManager().resolveActivity(i,PackageManager.MATCH_DEFAULT_ONLY);
+            if(target==null||target.activityInfo==null||!target.activityInfo.exported||!pkg.equals(target.activityInfo.packageName))return false;
+            startActivity(i);return true;
+        }catch(ActivityNotFoundException|SecurityException e){return false;}
+    }
+    private void openMessages(String pkg){
+        // Only launch the installed messaging user interface. No inbox query, overlay or accessibility.
+        try{
+            Intent launch=pkg==null?null:getPackageManager().getLaunchIntentForPackage(pkg);
+            if(launch==null)launch=Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,Intent.CATEGORY_APP_MESSAGING);
             startActivity(launch);
         }catch(ActivityNotFoundException|SecurityException e){
-            Toast.makeText(this,"Abre la app Mensajes de tu teléfono, copia el aviso y regresa a CobroLab.",Toast.LENGTH_LONG).show();
+            Toast.makeText(this,"Abre Mensajes desde el teléfono, pega la referencia en su buscador y copia el SMS.",Toast.LENGTH_LONG).show();
         }
     }
     private void pasteSelectedSms(){
@@ -302,7 +339,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.4.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.5.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
