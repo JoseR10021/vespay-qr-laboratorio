@@ -12,7 +12,7 @@
         <intent><action android:name="android.intent.action.SEARCH" /></intent>
         <intent><action android:name="com.google.android.gms.actions.SEARCH_ACTION" /></intent>
     </queries>
-    <application android:allowBackup="false" android:label="CobroLab" android:theme="@style/AppTheme"
+    <application android:allowBackup="false" android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/AppTheme"
         android:supportsRtl="true" android:usesCleartextTraffic="false">
         <provider android:name=".PhotoProvider" android:authorities="${applicationId}.photos" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
