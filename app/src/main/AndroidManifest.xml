@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <application android:allowBackup="false" android:label="CobroLab" android:theme="@style/AppTheme"
         android:supportsRtl="true" android:usesCleartextTraffic="false">
+        <provider android:name=".PhotoProvider" android:authorities="${applicationId}.photos" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
+        </provider>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
