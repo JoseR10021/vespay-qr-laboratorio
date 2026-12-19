@@ -34,7 +34,8 @@ public class MainActivity extends Activity {
     private BankEngine.Bank selected, imageBank;
     private boolean ocrParsed=false, demoMode=false, lastCompare=false, receiptBlocked=false, ocrBusy=false, pendingAutoCompare=false;
     private File pendingPhoto;
-    private int imageSequence=0;
+    private int imageSequence=0, cameraImageSequence=-1;
+    private Dialog photoReviewDialog;
     private final java.util.concurrent.ExecutorService photoWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;
     @Override public void onCreate(Bundle state) {
@@ -55,7 +56,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);scroll.requestApplyInsets();
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.11",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.12",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -203,7 +204,7 @@ public class MainActivity extends Activity {
             Uri uri=FileProvider.getUriForFile(this,getPackageName()+".photos",photo);
             revokeUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION|Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
             if(result!=RESULT_OK){photo.delete();ocrState.setText("Fotografía cancelada.");return;}
-            if(!photo.exists()||photo.length()==0){photo.delete();ocrState.setText("La cámara no guardó la foto. Inténtalo otra vez o importa una imagen.");return;}
+            if(!photo.exists()||photo.length()==0){photo.delete();clear();ocrState.setText("La cámara no guardó la foto. Inténtalo otra vez o importa una imagen.");showPhotoReview("No se guardó la fotografía","Vuelve a capturar el comprobante completo. También puedes importar una imagen.",false);return;}
             readImage(uri,photo);
         }else if(request==PICK_IMAGE&&result==RESULT_OK&&data!=null&&data.getData()!=null){readImage(data.getData(),null);}
     }
@@ -218,12 +219,49 @@ public class MainActivity extends Activity {
     private boolean readingCurrent(int request,BankEngine.Bank receiving){
         return request==imageSequence&&!isDestroyed()&&selected==receiving;
     }
+    private void dismissPhotoReview(){
+        if(photoReviewDialog!=null){photoReviewDialog.dismiss();photoReviewDialog=null;}
+    }
+    private void showPhotoReview(String title,String guidance,boolean canReview){
+        if(isFinishing()||isDestroyed())return;
+        dismissPhotoReview();
+        final Dialog dialog=new Dialog(this);
+        photoReviewDialog=dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(20),dp(19),dp(20),dp(19));
+        panel.setBackground(shape(Color.WHITE,0xffdce4e9));
+        panel.addView(txt("CobroLab",13,TEAL,true));
+        TextView heading=txt(title,22,INK,true);heading.setPadding(0,dp(9),0,dp(9));panel.addView(heading);
+        TextView detail=txt(guidance,15,MUTED,false);detail.setPadding(0,0,0,dp(10));panel.addView(detail);
+        panel.addView(button("Tomar otra fotografía",true,()->{dialog.dismiss();capture();}));
+        panel.addView(button(canReview?"Revisar datos":"Cerrar",false,()->dialog.dismiss()));
+        ScrollView dialogScroll=new ScrollView(this);dialogScroll.setFillViewport(false);dialogScroll.setClipToPadding(true);
+        dialogScroll.addView(panel,new ScrollView.LayoutParams(-1,-2));dialog.setContentView(dialogScroll);
+        dialog.setCancelable(true);
+        dialog.setOnDismissListener(d->{if(photoReviewDialog==dialog)photoReviewDialog=null;});
+        Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.48f);
+            window.setGravity(Gravity.CENTER);
+        }
+        dialog.show();
+        if(window!=null)window.setLayout(Math.min(dp(420),Math.max(dp(240),getResources().getDisplayMetrics().widthPixels-dp(40))),-2);
+    }
+    private void showRetake(BankEngine.Receipt r){
+        String missing=r==null?"":"Falta por reconocer: "+String.join(", ",PhotoReview.missingEssentials(r))+".\n\n";
+        showPhotoReview("Necesitamos una foto más clara",missing+"Acerca el teléfono, encuadra el comprobante completo y evita reflejos. Luego vuelve a tomar la fotografía.",r!=null);
+    }
     private void finishReceipt(int request,BankEngine.Bank receiving,BankEngine.Receipt r,boolean retried,boolean conflict){
         if(!readingCurrent(request,receiving))return;
         ocrBusy=false;
         if(r==null){
             receiptBlocked=true;ocrState.setText("Comprobante no apto: texto no válido o posible operación rechazada/pendiente. Usa otra imagen.");
-            verdict.setText("No se puede comparar este comprobante.");return;
+            verdict.setText("No se puede comparar este comprobante.");
+            if(request==cameraImageSequence)showPhotoReview("Comprobante no apto","No se pudo interpretar un comprobante válido. Comprueba que la operación figure como exitosa. Si la imagen no es legible, acerca el teléfono y captura todo el comprobante.",false);
+            return;
         }
         fillReceipt(r);ocrParsed=r.basic();
         String message=r.basic()?"OCR: datos esenciales extraídos. Revisa los campos; los ausentes quedan sin comparar.":"OCR parcial. Revisa o completa solamente datos visibles en el comprobante.";
@@ -232,11 +270,13 @@ public class MainActivity extends Activity {
         ocrState.setText(message);
         verdict.setText("Comprobante listo. Busca y pega el SMS para comparar automáticamente.");
         if(pendingAutoCompare){pendingAutoCompare=false;compareWhenReady();}
+        if(PhotoReview.prompt(request==cameraImageSequence,r))showRetake(r);
     }
     private void imageFailed(int request,BankEngine.Bank receiving){
         if(!readingCurrent(request,receiving))return;
         ocrBusy=false;ocrState.setText("No se pudo leer la imagen. Repite la fotografía o importa otra.");
         verdict.setText("Falta un comprobante legible.");
+        if(request==cameraImageSequence)showRetake(null);
     }
     private void retryPhoto(File photo,int request,BankEngine.Bank receiving,BankEngine.Receipt first){
         ocrState.setText("Mejorando el contraste de la foto y reintentando automáticamente…");
@@ -270,7 +310,9 @@ public class MainActivity extends Activity {
         }
     }
     private void readImage(Uri uri,File temporary){
+        dismissPhotoReview();
         final int request=++imageSequence;
+        cameraImageSequence=temporary!=null?request:-1;
         final BankEngine.Bank receiving=imageBank==null?selected:imageBank;
         // New transaction: do not reuse old SMS or fields.
         clearReceiptFields();manualSms.setText("");smsState.setText("Esperando texto seleccionado por ti.");
@@ -299,6 +341,7 @@ public class MainActivity extends Activity {
     private void clearReceiptFields(){if(amount!=null)for(EditText f:new EditText[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("");}
     private void fillReceipt(BankEngine.Receipt r){amount.setText(r.amount());reference.setText(r.reference==null?"":r.reference);date.setText(r.date==null?"":r.date);proofTime.setText(r.time==null?"":r.time);receiverBank.setText(r.receiver==null?"":r.receiver);originBank.setText(r.origin==null?"":r.origin);payerPhone.setText(r.payerPhone==null?"":r.payerPhone);}
     private void clear(){
+        dismissPhotoReview();cameraImageSequence=-1;
         imageSequence++;ocrBusy=false;receiptBlocked=false;ocrParsed=false;demoMode=false;lastCompare=false;pendingAutoCompare=false;
         clearReceiptFields();if(manualSms!=null)manualSms.setText("");resultRows.removeAllViews();
         ocrState.setText("Revisa los datos extraídos antes de comparar.");
@@ -469,10 +512,10 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.11.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.12.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
     }
-    @Override public void onDestroy(){super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
+    @Override public void onDestroy(){dismissPhotoReview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
 }
