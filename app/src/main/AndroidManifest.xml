@@ -9,6 +9,8 @@
         <package android:name="com.whatsapp" />
         <package android:name="com.whatsapp.w4b" />
         <intent><action android:name="android.provider.Telephony.SMS_DELIVER" /></intent>
+        <intent><action android:name="android.intent.action.SEARCH" /></intent>
+        <intent><action android:name="com.google.android.gms.actions.SEARCH_ACTION" /></intent>
     </queries>
     <application android:allowBackup="false" android:label="CobroLab" android:theme="@style/AppTheme"
         android:supportsRtl="true" android:usesCleartextTraffic="false">
