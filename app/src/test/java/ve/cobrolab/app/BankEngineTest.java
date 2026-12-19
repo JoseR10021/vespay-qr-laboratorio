@@ -46,4 +46,25 @@ public class BankEngineTest {
     @Test public void maskedPhoneTooFewDigitsNotComparable(){Receipt r=parseReceiptDetails(proof("BDV","18:16","04**-*****00"));assertEquals(Status.NOT_COMPARABLE,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(5).status);}
     @Test public void maskedPhoneManualEntry(){Receipt r=enteredDetails("30,00","000000000101","2026-12-18","18:16","BDV","Banesco","04*****0000");assertEquals("04*****0000",r.payerPhone);assertEquals(Status.PARTIAL,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(5).status);}
     @Test public void unknownNamedReceiverPreservedNotCompared(){Receipt r=parseReceiptDetails(proof("Banco Ejemplo del Centro","18:16",null));assertEquals("BANCO EJEMPLO DEL CENTRO",r.receiver);assertEquals(Status.NOT_COMPARABLE,compareDetails(r,parseIncoming(Bank.BDV,BDV)).checks.get(0).status);}
+    @Test public void receiptPhoneShapedReferenceIsUncertain(){
+        Receipt r=parseReceiptDetails("Bancaribe\nMonto: Bs. 12,34\nReferencia: 04120000000\nFecha: 08/12/2026");
+        assertNotNull(r);assertNull(r.reference);assertFalse(r.basic());
+        assertNull(receiptReference("Referencia:\n04120000000"));
+        assertNull(receiptReference("Referencia: 584120000000"));
+        assertNull(receiptReference("Referencia: 00584120000000"));
+    }
+    @Test public void correctReferencesRemainExact(){
+        assertEquals("00123456",receiptReference("Referencia: 00123456"));
+        assertEquals("000000000101",receiptReference("NÚMERO DE REFERENCIA\n000000000101"));
+        assertEquals("041234567890",receiptReference("Ref: 041234567890 Fecha: 08/12/2026"));
+        assertEquals("00123456",receiptReference("Ref: 00123456."));
+        assertNull(receiptReference("Referencia: 00123456 99"));
+        assertNull(receiptReference("Referencia: 00123456-99"));
+        assertNull(receiptReference("Referencia: 00123456\nRef: 00999999"));
+        assertNull(receiptReference("Referencia:\nCelular de origen: 04120000000"));
+    }
+    @Test public void correctlyLabelledPhoneStaysInItsOwnField(){
+        Receipt r=parseReceiptDetails("Bancaribe\nMonto: Bs. 12,34\nReferencia: 00123456\nFecha: 08/12/2026\nCelular de origen: 04120000000");
+        assertEquals("00123456",r.reference);assertEquals("04120000000",r.payerPhone);
+    }
 }

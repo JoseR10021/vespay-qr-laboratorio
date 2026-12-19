@@ -94,4 +94,44 @@ public class ReceiptLayoutTest {
         Receipt r=parseReceiptLayout(raw,Arrays.asList((ReceiptLayout.Line)null));
         assertTrue(r.basic());assertEquals("00123456",r.reference);
     }
+    // A tilted screen: at this angle the right-hand value of one row may
+    // appear on the next label's Y coordinate in the axis-aligned bounding boxes.
+    private static ReceiptLayout.Line tilted(ReceiptLayout.Line line,double slope){
+        int lt=(int)Math.round(line.top+slope*line.left);
+        int rt=(int)Math.round(line.top+slope*line.right);
+        int lb=(int)Math.round(line.bottom+slope*line.left);
+        int rb=(int)Math.round(line.bottom+slope*line.right);
+        return new ReceiptLayout.Line(line.text,line.left,Math.min(lt,rt),line.right,Math.max(lb,rb),
+            new int[]{line.left,lt,line.right,rt,line.right,rb,line.left,lb});
+    }
+    @Test public void tiltedColumnsRecoverCorrectReferenceAndPhone(){
+        for(double slope:new double[]{-.10,.10}){
+            List<ReceiptLayout.Line> lines=new ArrayList<>();
+            for(ReceiptLayout.Line line:receipt("BANCARIBE","BANCO DIGITAL DE"))lines.add(tilted(line,slope));
+            Receipt r=parseReceiptLayout(raw(lines),lines);
+            assertNotNull(r);assertTrue(r.basic());
+            assertEquals("00123456",r.reference);
+            assertEquals("04000000000",r.payerPhone);
+            assertEquals("Banco Digital de los Trabajadores",r.receiver);
+        }
+    }
+    @Test public void displacedPhoneCannotBecomeSearchableReference(){
+        List<ReceiptLayout.Line> lines=receipt("BANCARIBE","BANCO DIGITAL DE");
+        lines.removeIf(l->l.text.equals("00123456")||l.text.equals("Celular de origen:")||l.text.equals("04000000000"));
+        lines.add(l("04000000000",400,210,550));
+        Receipt r=parseReceiptLayout(raw(lines),lines);
+        assertNotNull(r);assertNull(r.reference);assertFalse(r.basic());
+        assertFalse(ReceiptSearchGate.canOpen(3,false,false,r.reference));
+    }
+    @Test public void independentSecondReadingCanRecoverReferenceAndPhone(){
+        List<ReceiptLayout.Line> bad=receipt("BANCARIBE","BANCO DIGITAL DE");
+        bad.removeIf(l->l.text.equals("00123456")||l.text.equals("Celular de origen:")||l.text.equals("04000000000"));
+        bad.add(l("04000000000",400,210,550));
+        List<ReceiptLayout.Line> good=receipt("BANCARIBE","BANCO DIGITAL DE");
+        Receipt first=parseReceiptLayout(raw(bad),bad),second=parseReceiptLayout(raw(good),good);
+        ReceiptMerge.Result merged=ReceiptMerge.combine(first,second);
+        assertFalse(merged.conflict);
+        assertEquals("00123456",merged.receipt.reference);
+        assertEquals("04000000000",merged.receipt.payerPhone);
+    }
 }

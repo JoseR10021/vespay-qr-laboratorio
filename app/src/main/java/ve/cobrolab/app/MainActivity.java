@@ -308,7 +308,13 @@ public class MainActivity extends Activity {
         List<ReceiptLayout.Line> lines=new ArrayList<>();
         for(Text.TextBlock block:resultText.getTextBlocks())for(Text.Line line:block.getLines()){
             android.graphics.Rect bounds=line.getBoundingBox();
-            lines.add(bounds==null?null:new ReceiptLayout.Line(line.getText(),bounds.left,bounds.top,bounds.right,bounds.bottom));
+            android.graphics.Point[] points=line.getCornerPoints();
+            int[] corners=null;
+            if(points!=null&&points.length==4){
+                corners=new int[8];
+                for(int i=0;i<4;i++){if(points[i]==null){corners=null;break;}corners[2*i]=points[i].x;corners[2*i+1]=points[i].y;}
+            }
+            lines.add(bounds==null?null:new ReceiptLayout.Line(line.getText(),bounds.left,bounds.top,bounds.right,bounds.bottom,corners));
         }
         return BankEngine.parseReceiptLayout(resultText.getText(),lines);
     }
@@ -361,7 +367,7 @@ public class MainActivity extends Activity {
         }
         fillReceipt(r);ocrParsed=r.basic();
         String message=r.basic()?"Datos esenciales extraídos. Consulta los datos y pulsa Continuar al paso 3.":
-            r.reference==null?"OCR parcial. Falta la referencia: captura o importa otra imagen para continuar.":
+            r.reference==null?"OCR parcial. No se pudo identificar la referencia con seguridad. Captura o importa otra imagen para continuar.":
             "OCR parcial. Los datos no identificados quedan sin comparar. Puedes repetir la imagen o continuar.";
         if(retried)message="Doble lectura automática. "+message;
         if(conflict)message="Lecturas diferentes: los campos dudosos quedan sin identificar. "+message;

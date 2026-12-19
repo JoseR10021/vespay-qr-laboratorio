@@ -36,7 +36,11 @@ public final class BankEngine {
     private static final String AMOUNT = "((?:[0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]+)[.,][0-9]{2})(?![0-9]|[.,][0-9])";
     private static final Pattern MONEY = Pattern.compile("(?<![a-z])(?:bs\\.?|ves)\\s*"+AMOUNT);
     private static final Pattern MONEY_LABEL=Pattern.compile("(?<![a-z])(?:monto|importe|total)\\s*:?\\s*"+AMOUNT);
-    private static final Pattern REF=Pattern.compile("(?<![a-z])(?:numero\\s+de\\s+referencia|referencia|ref\\.?|numero\\s+de\\s+operacion|nro\\.?\\s+de\\s+operacion)\\s*[:#-]?\\s*([0-9]{6,18})(?![0-9])");
+    private static final String REFERENCE_LABEL="(?:numero\\s+de\\s+referencia|referencia|ref\\.?|numero\\s+de\\s+operacion|nro\\.?\\s+de\\s+operacion)";
+    private static final Pattern REF=Pattern.compile("(?<![a-z])"+REFERENCE_LABEL+"\\s*[:#-]?\\s*([0-9]{6,18})(?![0-9])");
+    private static final Pattern OCR_REF_LABEL=Pattern.compile("(?<![a-z0-9])"+REFERENCE_LABEL+"(?![a-z0-9])\\s*[:#-]?\\s*");
+    private static final Pattern OCR_REF_VALUE=Pattern.compile("^([0-9]{6,18})(?=$|\\s|[.,;])");
+    private static final Pattern NEXT_FIELD=Pattern.compile("^(?:fecha|hora|monto|importe|total|banco|entidad|telefono|celular|movil|numero|nro|referencia|ref|concepto|identificacion|operacion|beneficiario)\\b");
     private static final Pattern DATE=Pattern.compile("(?<![0-9])([0-9]{1,2})[-/]([0-9]{1,2})[-/]([0-9]{4}|[0-9]{2})(?![0-9])");
     private static final Pattern TIME=Pattern.compile("(?<![0-9])([0-9]{1,2}):([0-9]{2})(?:\\s*([ap])\\.?m\\.?)?(?![0-9])");
     private static final Pattern UNSAFE=Pattern.compile("\\b(?:rechazad[oa]|rechazo|fallid[oa]|fallo|revers[oa]|reversad[oa]|anulad[oa]|cancelad[oa]|no\\s+procesad[oa]|pendiente|debitad[oa]|enviast[e]|enviaste|enviado|clave|otp|codigo\\s+de\\s+(?:seguridad|verificacion|autenticacion)|saldo\\s+disponible)\\b");
@@ -115,7 +119,7 @@ public final class BankEngine {
             if(MONEY.matcher(t).find())return null; // ambiguous currencies
             money=unique(MONEY_LABEL,t);
         }
-        long c=cents(money); String r=unique(REF,t), d=date(t);
+        long c=cents(money); String r=receiptReference(raw), d=date(t);
         return (c>0&&r!=null&&d!=null)?new Payment(bank,c,r,d,time(t)):null;
     }
     public static boolean matches(Payment receipt, Payment sms) {
@@ -218,6 +222,45 @@ public final class BankEngine {
         String prefix=bank==Bank.BDV?"\\bdel\\s+":bank==Bank.MERCANTIL?"\\bdesde\\s+el\\s+celular\\s+":"\\b"+PAYER_LABEL+"\\s*[:=-]?\\s*";
         return normalizePayerPhone(unique(Pattern.compile(prefix+PHONE_VALUE),t));
     }
+    /**
+     * Read a reference only next to its label or on the immediately following
+     * value line. Do not flatten the whole document for this field: a displaced
+     * phone number can otherwise be mistaken for a reference.
+     */
+    static String receiptReference(String raw){
+        if(raw==null)return null;
+        String[] lines=raw.split("\\R");
+        String found=null;
+        for(int i=0;i<lines.length;i++){
+            String line=normalized(lines[i]);
+            Matcher label=OCR_REF_LABEL.matcher(line);
+            while(label.find()){
+                String tail=line.substring(label.end()).trim();
+                String candidate;
+                if(tail.isEmpty()){
+                    int j=i+1;
+                    while(j<lines.length&&normalized(lines[j]).isEmpty()&&j<=i+2)j++;
+                    if(j>=lines.length||j>i+2)return null;
+                    candidate=normalized(lines[j]);
+                    if(!candidate.matches("[0-9]{6,18}"))return null;
+                }else{
+                    Matcher value=OCR_REF_VALUE.matcher(tail);
+                    if(!value.find())return null;
+                    candidate=value.group(1);
+                    String rest=tail.substring(value.end()).trim();
+                    if(rest.matches("^[.,;].*"))rest=rest.substring(1).trim();
+                    if(!rest.isEmpty()&&!NEXT_FIELD.matcher(rest).find())return null;
+                }
+                // A Venezuelan mobile phone has a valid reference-length digit
+                // sequence. In OCR this is ambiguous, not evidence of a reference.
+                // Keep it unidentified rather than launching a search for a phone.
+                if(normalizePhone(candidate)!=null)return null;
+                if(found!=null&&!found.equals(candidate))return null;
+                found=candidate;
+            }
+        }
+        return found;
+    }
     // OCR role fields must be explicitly labelled; next-line values are supported.
     private static String labelled(String raw,String role,java.util.function.Function<String,String> parser){
         String[] lines=raw.split("\\R"); String found=null;boolean seen=false;
@@ -300,7 +343,7 @@ public final class BankEngine {
         String t=normalized(raw);
         if(t.length()>5000||Pattern.compile("\\b(?:rechazad[oa]|fallid[oa]|reversad[oa]|anulad[oa]|cancelad[oa]|pendiente|clave|otp|codigo de seguridad)\\b").matcher(t).find())return null;
         String money=unique(MONEY,t);if(money==null&&!MONEY.matcher(t).find())money=unique(MONEY_LABEL,t);
-        String r=unique(REF,t),d=date(t);
+        String r=receiptReference(raw),d=date(t);
         if(d==null&&!DATE.matcher(t).find()){String iso=unique(Pattern.compile("(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])"),t);try{if(iso!=null)d=LocalDate.parse(iso).toString();}catch(RuntimeException ignored){}}
         return new Receipt(cents(money),r,d,receiptTime(raw),labelledBank(raw,RECEIVER_LABEL),receiptOrigin(raw),labelled(raw,PAYER_LABEL,BankEngine::normalizePayerPhone));
     }
