@@ -230,21 +230,57 @@ public final class BankEngine {
         }
         return found;
     }
+    // A bank name can wrap onto the next line, including in two-column receipts.
+    private static String labelledBank(String raw,String role){
+        String[] lines=raw.split("\\R");
+        Pattern p=Pattern.compile("^\\s*"+role+"\\s*[:=-]?\\s*(.*)$");
+        String found=null;boolean seen=false;
+        for(int i=0;i<lines.length;i++){
+            Matcher m=p.matcher(normalized(lines[i]));if(!m.matches())continue;
+            String value=m.group(1).trim();int last=i;
+            if(value.isEmpty()){
+                for(int j=i+1;j<lines.length&&j<=i+3;j++){value=normalized(lines[j]);if(!value.isEmpty()){last=j;break;}}
+            }
+            String known=bankName(value);
+            if(known==null){
+                // Only join an adjacent textual continuation, not another labelled field or number.
+                for(int j=last+1;j<lines.length&&j<=last+2;j++){
+                    String next=normalized(lines[j]);if(next.isEmpty())continue;
+                    if(next.matches("[a-z][a-z .,-]{1,70}")&&!Pattern.compile("\\b(?:banco|banca|entidad|destino|receptor|beneficiario|emisor|origen|monto|importe|referencia|fecha|hora|telefono|celular|concepto|identificacion|operacion|clave|otp)\\b").matcher(next).find()){
+                        String joined=value+" "+next;
+                        if(bankName(joined)!=null||value.matches(".*\\b(?:de|del|la|los|las)$"))value=joined;
+                    }
+                    break;
+                }
+            }
+            String val=receiptBankName(value);
+            if(val==null||value.matches(".*\\b(?:de|del|la|los|las)$"))return null;
+            if(seen&&!found.equals(val))return null;found=val;seen=true;
+        }
+        return found;
+    }
     static String receiptOrigin(String raw){
-        String labelledOrigin=labelled(raw,ORIGIN_LABEL,BankEngine::receiptBankName);
+        String labelledOrigin=labelledBank(raw,ORIGIN_LABEL);
         if(labelledOrigin!=null)return labelledOrigin;
         if(Pattern.compile("\\b"+ORIGIN_LABEL+"\\b").matcher(normalized(raw)).find())return null;
         // A bank name at the top is an indicative app header, not a destination claim.
         String[] lines=raw.split("\\R");int seen=0;String found=null;
         for(int i=0;i<lines.length;i++){
-            String t=normalized(lines[i]);if(t.isEmpty())continue;if(++seen>4)break;
+            String t=normalized(lines[i]);if(t.isEmpty())continue;if(++seen>16)break;
             if(Pattern.compile("\\b(?:destino|receptor|beneficiario|beneficiaria|origen|emisor|ordenante|pagador)\\b").matcher(t).find())break;
             // Stop at the transaction body, not at an arbitrary bank name in the details.
             if(Pattern.compile("\\b(?:monto|importe|referencia|fecha|hora|telefono|celular|pago enviado|pago realizado|comprobante)\\b").matcher(t).find())break;
-            String name=bankName(t);if(name==null)continue;
+            String name=headerBankName(t);if(name==null)continue;
             if(found!=null&&!found.equals(name))return null;found=name;
         }
         return found;
+    }
+    private static String headerBankName(String line){
+        for(String[] group:BANK_NAMES)for(int j=1;j<group.length;j++){
+            if(line.matches(Pattern.quote(group[j])+"(?: banco universal(?: s[ .]*a[ .]*c[ .]*a[ .]*)?)?"))return group[0];
+        }
+        // Uncatalogued bank names are informational only, and only if explicitly named Banco/Banca.
+        return receiptBankName(line.matches("(?:banco|banca)\\s+.*")?line:"");
     }
     static String receiptTime(String raw){
         // Ignore an isolated phone status-bar clock. Require a transaction label or a clock on a dated line.
@@ -266,7 +302,12 @@ public final class BankEngine {
         String money=unique(MONEY,t);if(money==null&&!MONEY.matcher(t).find())money=unique(MONEY_LABEL,t);
         String r=unique(REF,t),d=date(t);
         if(d==null&&!DATE.matcher(t).find()){String iso=unique(Pattern.compile("(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])"),t);try{if(iso!=null)d=LocalDate.parse(iso).toString();}catch(RuntimeException ignored){}}
-        return new Receipt(cents(money),r,d,receiptTime(raw),labelled(raw,RECEIVER_LABEL,BankEngine::receiptBankName),receiptOrigin(raw),labelled(raw,PAYER_LABEL,BankEngine::normalizePayerPhone));
+        return new Receipt(cents(money),r,d,receiptTime(raw),labelledBank(raw,RECEIVER_LABEL),receiptOrigin(raw),labelled(raw,PAYER_LABEL,BankEngine::normalizePayerPhone));
+    }
+    static Receipt parseReceiptLayout(String raw,List<ReceiptLayout.Line> lines){
+        // Keep the rejection checks on the complete OCR transcription, independent of geometry.
+        if(parseReceiptDetails(raw)==null)return null;
+        return parseReceiptDetails(ReceiptLayout.readingOrder(raw,lines));
     }
     public static Receipt enteredDetails(String amount,String ref,String date,String time,String receiver,String origin,String phone){
         String d=BankEngine.date(date.trim());if(d==null){try{d=LocalDate.parse(date.trim()).toString();}catch(RuntimeException ignored){}}

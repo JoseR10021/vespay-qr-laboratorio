@@ -54,7 +54,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.9",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.10",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -218,7 +218,13 @@ public class MainActivity extends Activity {
             recognizer.process(img).addOnSuccessListener(resultText->{
                 if(request!=imageSequence||isDestroyed())return;ocrBusy=false;
                 if(selected!=receiving){ocrState.setText("El banco receptor cambió. Selecciona de nuevo el comprobante.");return;}
-                BankEngine.Receipt r=BankEngine.parseReceiptDetails(resultText.getText());
+                // ML Kit can return separate column blocks; organize their physical rows first.
+                List<ReceiptLayout.Line> lines=new ArrayList<>();
+                for(Text.TextBlock block:resultText.getTextBlocks())for(Text.Line line:block.getLines()){
+                    android.graphics.Rect bounds=line.getBoundingBox();
+                    lines.add(bounds==null?null:new ReceiptLayout.Line(line.getText(),bounds.left,bounds.top,bounds.right,bounds.bottom));
+                }
+                BankEngine.Receipt r=BankEngine.parseReceiptLayout(resultText.getText(),lines);
                 if(r==null){receiptBlocked=true;ocrState.setText("Comprobante no apto: texto no válido o posible operación rechazada/pendiente. Usa otra imagen.");verdict.setText("No se puede comparar este comprobante.");return;}
                 fillReceipt(r);ocrParsed=r.basic();
                 ocrState.setText(r.basic()?"OCR: datos esenciales extraídos. Revisa los campos; los ausentes quedan sin comparar.":"OCR parcial. Revisa o completa solamente datos visibles en el comprobante.");
@@ -401,7 +407,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.9.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.10.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
