@@ -22,13 +22,10 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
 import java.time.LocalDate;
 import java.util.*;
 
+import static ve.cobrolab.app.AppPalette.*;
+
 public class MainActivity extends Activity {
     private static final int PICK_IMAGE=20, TAKE_PHOTO=21;
-    // Warm paper, aubergine ink and amber: financial utility, not a generic teal dashboard.
-    private static final int INK=0xff29232a, MUTED=0xff655c62, BRAND=0xff37263f,
-        BG=0xfff5efe5, PAPER=0xfffffdf8, LINE=0xffd9cfc5, SECONDARY=0xfff0e5d7,
-        ACCENT=0xffd4993f, ORANGE=0xff8a4c18, MATCH=0xff326246, DIFFERENT=0xffa13739,
-        DISABLED=0xffe6dfd5, DISABLED_INK=0xff80776c;
     private LinearLayout root, resultRows, proofFields, bankStep, proofStep, smsStep, toolsStep, toolsContent;
     private ScrollView pageScroll;
     private final TextView[] stepNames=new TextView[3];
@@ -126,7 +123,7 @@ public class MainActivity extends Activity {
         manualSms.setVerticalScrollBarEnabled(true);manualSms.setMovementMethod(new android.text.method.ScrollingMovementMethod());
         sms.addView(manualSms,new LinearLayout.LayoutParams(-1,-2));
         smsState=txt("Esperando texto seleccionado por ti.",13,MUTED,false);sms.addView(smsState);
-        verdict=txt("Todavía no hay una comparación.",15,ORANGE,true);verdict.setPadding(dp(4),dp(12),dp(4),dp(3));sms.addView(verdict);
+        verdict=txt("Todavía no hay una comparación.",15,NOTICE,true);verdict.setPadding(dp(4),dp(12),dp(4),dp(3));sms.addView(verdict);
         resultRows=new LinearLayout(this);resultRows.setOrientation(LinearLayout.VERTICAL);sms.addView(resultRows);
         imageResultButton=button("Ver comprobante (imagen) y comparación",false,()->showViewer());sms.addView(imageResultButton);
         sms.addView(button("Volver atrás (comprobante)",false,()->showStep(2)));
@@ -171,7 +168,7 @@ public class MainActivity extends Activity {
         if(continueSmsButton!=null)continueSmsButton.setEnabled(!ocrBusy&&!receiptBlocked&&currentReceipt!=null&&BankEngine.searchReference(currentReceipt.reference)!=null);
     }
     private void invalidateComparison(){
-        lastCompare=false;comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(ORANGE);}
+        lastCompare=false;comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(NOTICE);}
         if(resultRows!=null)resultRows.removeAllViews();refreshViewerButtons();dismissViewer();
     }
     private void goToSmsStep(){
@@ -734,8 +731,8 @@ public class MainActivity extends Activity {
         if(comparisonSnapshot!=null&&comparedReceipt!=null){
             content.addView(txt("Comparación con el SMS",18,INK,true));
             content.addView(new ResultCard(this,ResultSummary.from(comparisonSnapshot),demoMode),new LinearLayout.LayoutParams(-1,-2));
-            TextView detailHeading=txt("Datos de ambas fuentes",16,INK,true);detailHeading.setPadding(0,dp(14),0,dp(4));content.addView(detailHeading);
-            renderComparison(content,comparedReceipt,comparisonSnapshot);
+            TextView payerNote=txt("Banco del pagador (informativo): "+present(comparedReceipt.origin,false)+". No debe coincidir necesariamente con tu banco.",13,MUTED,false);
+            payerNote.setPadding(0,dp(9),0,0);content.addView(payerNote);
         }else content.addView(txt("Todavía no hay una comparación. Busca y selecciona el SMS del pago.",14,MUTED,false));
         details.addView(content);panel.addView(details,new LinearLayout.LayoutParams(-1,0,1f));
         dialog.setContentView(panel);dialog.setCancelable(true);
@@ -757,17 +754,6 @@ public class MainActivity extends Activity {
         dialog.show();Window window=dialog.getWindow();
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));window.setLayout(-1,-1);}
     }
-    private void renderComparison(LinearLayout container,BankEngine.Receipt receipt,BankEngine.Comparison comparison){
-        for(BankEngine.Check check:comparison.checks){
-            int color=check.status==BankEngine.Status.MATCH?MATCH:check.status==BankEngine.Status.DIFFERENT?DIFFERENT:ORANGE;
-            String status=check.status==BankEngine.Status.MATCH?"Coincide":check.status==BankEngine.Status.DIFFERENT?"No coincide":check.status==BankEngine.Status.PARTIAL?"Coincidencia parcial":"No comparable";
-            LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.VERTICAL);row.setPadding(0,dp(10),0,dp(10));container.addView(rule());
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(2);container.addView(row,lp);
-            row.addView(txt(check.label+" · "+status,14,color,true));
-            row.addView(txt("Comprobante: "+present(check.receipt,false)+"\nSMS: "+present(check.sms,false),13,MUTED,false));
-        }
-        container.addView(txt("Banco del pagador (orientativo): "+present(receipt.origin,false)+". No debe coincidir necesariamente con tu banco.",13,MUTED,false));
-    }
     private void demo(){
         clear();String d=LocalDate.now().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"));
         String r="000000123456",m="125,50",text="";
@@ -784,7 +770,7 @@ public class MainActivity extends Activity {
         }
     }
     private void shareReport(){
-        String report="CuadraVE 0.19.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CuadraVE 0.20.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(currentSms!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));

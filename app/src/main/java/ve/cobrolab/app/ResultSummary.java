@@ -13,10 +13,13 @@ final class ResultSummary {
     final List<Row> rows;
     static final class Row {
         final BankEngine.Check check;
-        final String label, status;
+        final String label, status, receiptValue, smsValue;
         Row(BankEngine.Check check){
             this.check=check;
-            label=check.label.equals("Monto (Bs.)")?"Monto":check.label.equals("Referencia completa")?"Referencia bancaria":check.label;
+            label=check.label.equals("Referencia completa")?"Referencia bancaria":check.label;
+            // Each column is independent, even when both normalized values match.
+            receiptValue=present(check.receipt);
+            smsValue=present(check.sms);
             switch(check.status){
                 case MATCH:status="Coincide";break;
                 case DIFFERENT:status="No coincide";break;
@@ -24,7 +27,7 @@ final class ResultSummary {
                 default:status="No comparable";break;
             }
         }
-        boolean showValues(){return check.status!=BankEngine.Status.MATCH;}
+        private static String present(String value){return value==null?"No consta":value;}
     }
     private ResultSummary(BankEngine.Comparison comparison){
         score=ReceiptSimilarity.from(comparison);
