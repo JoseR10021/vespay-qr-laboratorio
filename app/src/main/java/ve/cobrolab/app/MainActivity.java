@@ -30,18 +30,19 @@ public class MainActivity extends Activity {
     private final TextView[] stepNames=new TextView[3];
     private final View[] stepRules=new View[3];
     private LinearLayout stepTrack;
-    private Button imageStepButton, imageResultButton, continueSmsButton, searchButton, pasteButton, manualSearchButton;
+    private Button imageStepButton, imageResultButton, continueSmsButton, searchButton, pasteButton, manualSearchButton, keyboardPasteButton;
     private int currentStep=1;
     private android.graphics.Bitmap receiptPreview;
     private ReceiptFraming.Frame receiptFrame;
     private BankEngine.Comparison comparisonSnapshot;
     private BankEngine.Receipt comparedReceipt;
-    private Dialog viewerDialog, zoomDialog;
+    private Dialog viewerDialog, zoomDialog, keyboardPasteDialog;
     private TextView amount, reference, date, proofTime, receiverBank, originBank, payerPhone, manualSms;
     private BankEngine.Receipt currentReceipt;
     private BankEngine.Payment currentSms;
     private String lastSearchAction;
     private long clipboardStartedAt=System.currentTimeMillis();
+    private int clipboardReadSequence=0;
     private TextView bankNote, verdict, ocrState, smsState, smsHint;
     private Spinner selector;
     private TextRecognizer recognizer;
@@ -127,6 +128,7 @@ public class MainActivity extends Activity {
         searchButton=button("Buscar SMS por referencia",true,()->searchSms());sms.addView(searchButton);
         manualSearchButton=button("Abrir Mensajes (búsqueda manual)",false,()->manualSmsSearch());sms.addView(manualSearchButton);manualSearchButton.setVisibility(View.GONE);
         pasteButton=button("Pegar mensaje copiado",false,()->pasteSelectedSms());sms.addView(pasteButton);
+        keyboardPasteButton=button("Pegar desde el teclado",false,()->showKeyboardPaste());sms.addView(keyboardPasteButton);keyboardPasteButton.setVisibility(View.GONE);
         TextView rawLabel=txt("Mensaje recibido · solo lectura",14,INK,true);rawLabel.setPadding(0,dp(10),0,dp(4));sms.addView(rawLabel);
         manualSms=txt("",14,INK,false);manualSms.setHint("Aquí aparecerá el SMS copiado.");manualSms.setHintTextColor(MUTED);
         manualSms.setBackground(shape(SMS_SURFACE,ACCENT));manualSms.setPadding(dp(12),dp(10),dp(12),dp(10));manualSms.setMinHeight(dp(74));manualSms.setMaxHeight(dp(180));
@@ -178,6 +180,7 @@ public class MainActivity extends Activity {
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(26),dp(460)),-2);}
     }
     private void showStep(int step){
+        if(step!=3)dismissKeyboardPaste();
         currentStep=step;
         bankStep.setVisibility(step==1?View.VISIBLE:View.GONE);
         proofStep.setVisibility(step==2?View.VISIBLE:View.GONE);
@@ -565,6 +568,8 @@ public class MainActivity extends Activity {
         updateSmsHint();refreshViewerButtons();
     }
     private void clearSelectedSms(){
+        clipboardReadSequence++;dismissKeyboardPaste();
+        if(keyboardPasteButton!=null)keyboardPasteButton.setVisibility(View.GONE);
         currentSms=null;
         if(manualSms!=null)manualSms.setText("");
         invalidateComparison();
@@ -650,25 +655,118 @@ public class MainActivity extends Activity {
             startActivity(launch);smsState.setText("Búsqueda manual: pega la referencia en la lupa de Mensajes y copia el SMS recibido.");
         }catch(ActivityNotFoundException|SecurityException e){smsState.setText("No se pudo abrir Mensajes. Selecciona el aviso bancario desde la aplicación de tu teléfono.");}
     }
+    private void rejectClipboard(String reason){
+        rejectImport(reason);
+        keyboardPasteButton.setVisibility(View.VISIBLE);
+    }
     private void pasteSelectedSms(){
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
             rejectImport("Primero necesitas un comprobante con la referencia legible.");return;
         }
-        // Clipboard access is limited to this explicit action while the app is in the foreground.
+        // Some keyboards or clipboard overlays temporarily keep window focus.
+        // Retry at most once after the user's explicit tap, never in the background.
+        int ticket=++clipboardReadSequence;
+        readClipboard(ticket,imageSequence,clipboardStartedAt,ref,false);
+    }
+    private void readClipboard(int ticket,int request,long started,String ref,boolean retried){
+        if(ticket!=clipboardReadSequence||request!=imageSequence||started!=clipboardStartedAt
+            ||currentStep!=3||isFinishing()||isDestroyed())return;
         try{
             ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
-            ClipData clip=clipboard==null?null:clipboard.getPrimaryClip();
-            if(clip==null||clip.getItemCount()!=1){rejectImport("No hay un SMS único copiado. Abre Mensajes y copia el aviso del pago.");return;}
-            CharSequence value=clip.getItemAt(0).getText();
-            if(ClipboardFreshness.referenceOnly(value,ref)){
-                rejectImport("Solo está copiada la referencia de búsqueda. Copia el SMS completo desde Mensajes y vuelve a pegarlo.");return;
+            ClipData clip=hasWindowFocus()&&clipboard!=null?clipboard.getPrimaryClip():null;
+            if(clip==null&&!retried){
+                smsState.setText("Recuperando el mensaje copiado…");
+                pasteButton.postDelayed(()->readClipboard(ticket,request,started,ref,true),250);
+                return;
             }
-            if(!ClipboardFreshness.fresh(clip.getDescription().getTimestamp(),clipboardStartedAt,System.currentTimeMillis())){
-                rejectImport("Ese texto no se copió durante esta comparación. Busca el nuevo SMS y cópialo otra vez, o compártelo directamente con CuadraYA.");return;
+            if(clip==null||clip.getItemCount()!=1){
+                rejectClipboard("Android no ha entregado un SMS único para pegar. Si está en el portapapeles del teclado, toca Pegar desde el teclado.");return;
+            }
+            CharSequence value=clip.getItemAt(0).getText();
+            if(value==null||value.length()==0){
+                rejectClipboard("El elemento copiado no contiene texto accesible. Selecciona el SMS completo desde el teclado o compártelo con CuadraYA.");return;
+            }
+            if(ClipboardFreshness.referenceOnly(value,ref)){
+                rejectClipboard("Solo está copiada la referencia de búsqueda. Copia el SMS completo o selecciónalo desde el portapapeles del teclado.");return;
+            }
+            if(!ClipboardFreshness.fresh(clip.getDescription().getTimestamp(),started,System.currentTimeMillis())){
+                rejectClipboard("No se pudo confirmar que el texto se copió durante esta comparación. Puedes seleccionar el SMS desde el teclado; se comprobará que corresponda a la referencia y fecha actuales.");return;
             }
             importSelectedSms(value);
-        }catch(SecurityException e){rejectImport("No se pudo leer el portapapeles. Copia nuevamente el SMS o compártelo con CuadraYA.");}
+        }catch(RuntimeException e){
+            rejectClipboard("Android no permitió leer el portapapeles. Selecciona el SMS desde el teclado o compártelo con CuadraYA.");
+        }
+    }
+    private void dismissKeyboardPaste(){
+        if(keyboardPasteDialog!=null){Dialog d=keyboardPasteDialog;keyboardPasteDialog=null;d.dismiss();}
+    }
+    private void showKeyboardPaste(){
+        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
+        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
+        dismissKeyboardPaste();
+        int request=imageSequence;long started=clipboardStartedAt;
+        BankEngine.Bank receiving=selected;
+        final Dialog dialog=new Dialog(this);keyboardPasteDialog=dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(shape(PAPER,0));panel.setPadding(dp(18),dp(18),dp(18),dp(18));
+        panel.addView(txt("Pegar desde el teclado",22,BRAND,true));
+        TextView hint=txt("Abre el portapapeles del teclado y toca el SMS completo que copiaste. También puedes mantener pulsado el recuadro y elegir Pegar. El mensaje se importará sin edición.",14,MUTED,false);
+        hint.setPadding(0,dp(9),0,dp(10));panel.addView(hint);
+        EditText input=new EditText(this);
+        input.setHint("Toca aquí y selecciona el SMS");
+        input.setTextColor(INK);input.setHintTextColor(MUTED);input.setTextSize(15);
+        input.setBackground(shape(SMS_SURFACE,ACCENT));input.setPadding(dp(12),dp(10),dp(12),dp(10));
+        input.setMinHeight(dp(90));input.setMaxLines(5);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        input.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        // Temporary receiver for a single pasted block. Typing one character at a time,
+        // truncation, and editing an imported SMS are not supported.
+        input.setFilters(new android.text.InputFilter[]{(source,start,end,dest,dstart,dend)->{
+            if(ClipboardFreshness.wholeBlock(dest.length(),end-start))return null;
+            if(end>start)hint.setText("Selecciona el SMS completo en el portapapeles del teclado. No escribas la referencia ni edites los datos.");
+            return dest.subSequence(dstart,dend);
+        }});
+        final boolean[] delivered={false};
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            @Override public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            @Override public void onTextChanged(CharSequence s,int start,int before,int count){}
+            @Override public void afterTextChanged(android.text.Editable text){
+                if(delivered[0]||text.length()==0)return;
+                delivered[0]=true;String value=text.toString();input.setEnabled(false);
+                input.post(()->{
+                    if(keyboardPasteDialog!=dialog||request!=imageSequence||started!=clipboardStartedAt
+                        ||receiving!=selected||currentStep!=3)return;
+                    dismissKeyboardPaste();
+                    // The keyboard selection has unknown copy time. Bind it to the
+                    // current receipt, rather than automatically importing old history.
+                    BankEngine.Payment parsed=BankEngine.parseIncoming(receiving,value);
+                    if(!ClipboardFreshness.sameReceipt(currentReceipt,parsed,receiving)){
+                        rejectClipboard("Ese SMS del teclado no coincide con la referencia y fecha del comprobante actual o no tiene un formato reconocido. Copia el aviso correcto desde Mensajes.");return;
+                    }
+                    importSelectedSms(value);
+                });
+            }
+        });
+        panel.addView(input,new LinearLayout.LayoutParams(-1,-2));
+        panel.addView(button("Cancelar",false,()->dismissKeyboardPaste()));
+        dialog.setContentView(panel);dialog.setCancelable(true);
+        dialog.setOnDismissListener(d->{if(keyboardPasteDialog==dialog)keyboardPasteDialog=null;});
+        dialog.show();Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(26),dp(460)),-2);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+        input.requestFocus();
+        input.postDelayed(()->{
+            if(keyboardPasteDialog==dialog&&input.hasFocus()){
+                android.view.inputmethod.InputMethodManager keyboard=(android.view.inputmethod.InputMethodManager)getSystemService(Context.INPUT_METHOD_SERVICE);
+                if(keyboard!=null)keyboard.showSoftInput(input,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            }
+        },150);
     }
     private void receiveShared(Intent intent){
         if(intent==null||!Intent.ACTION_SEND.equals(intent.getAction()))return;
@@ -709,6 +807,7 @@ public class MainActivity extends Activity {
         smsState.setText(reason);verdict.setText("No hay un mensaje válido para comparar.");
     }
     private void importSelectedSms(CharSequence chosen){
+        clipboardReadSequence++;dismissKeyboardPaste();keyboardPasteButton.setVisibility(View.GONE);
         showStep(3);
         if(chosen==null||chosen.length()==0||chosen.length()>800){
             rejectImport("Texto vacío o demasiado largo. Copia solamente el SMS de un pago recibido.");return;
@@ -822,5 +921,5 @@ public class MainActivity extends Activity {
         dialog.show();Window window=dialog.getWindow();
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));window.setLayout(-1,-1);}
     }
-    @Override public void onDestroy(){if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
+    @Override public void onDestroy(){dismissKeyboardPaste();if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
 }
