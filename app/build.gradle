@@ -6,8 +6,8 @@ android {
         applicationId 've.cobrolab.app'
         minSdk 26
         targetSdk 35
-        versionCode 18
-        versionName '0.18.0-cuadrave'
+        versionCode 19
+        versionName '0.19.0-tarjeta-resultado'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

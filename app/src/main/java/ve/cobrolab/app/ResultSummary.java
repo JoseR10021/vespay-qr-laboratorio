@@ -1,0 +1,52 @@
+package ve.cobrolab.app;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** Display-only projection of the six comparisons. Never changes the compared data. */
+final class ResultSummary {
+    enum Tone { FULL, MISMATCH, UNCERTAIN }
+    final ReceiptSimilarity score;
+    final Tone tone;
+    final List<Row> rows;
+    static final class Row {
+        final BankEngine.Check check;
+        final String label, status;
+        Row(BankEngine.Check check){
+            this.check=check;
+            label=check.label.equals("Monto (Bs.)")?"Monto":check.label.equals("Referencia completa")?"Referencia bancaria":check.label;
+            switch(check.status){
+                case MATCH:status="Coincide";break;
+                case DIFFERENT:status="No coincide";break;
+                case PARTIAL:status="Coincidencia parcial";break;
+                default:status="No comparable";break;
+            }
+        }
+        boolean showValues(){return check.status!=BankEngine.Status.MATCH;}
+    }
+    private ResultSummary(BankEngine.Comparison comparison){
+        score=ReceiptSimilarity.from(comparison);
+        tone=comparison.allMatch()&&score.total>0?Tone.FULL:comparison.different()?Tone.MISMATCH:Tone.UNCERTAIN;
+        List<Row> ordered=new ArrayList<>();
+        for(BankEngine.Check check:comparison.checks)ordered.add(new Row(check));
+        ordered.sort(Comparator.comparingInt(row->rank(row.check.label)));
+        rows=Collections.unmodifiableList(ordered);
+    }
+    private static int rank(String label){
+        switch(label){
+            case "Monto (Bs.)":return 0;
+            case "Referencia completa":return 1;
+            case "Fecha":return 2;
+            case "Hora":return 3;
+            case "Banco receptor":return 4;
+            case "Teléfono del pagador":return 5;
+            default:return 6;
+        }
+    }
+    static ResultSummary from(BankEngine.Comparison comparison){return new ResultSummary(comparison);}
+    String heading(){return score.percent+" % de similitud";}
+    String explanation(){return score.matches+" de "+score.total+" criterios coinciden plenamente";}
+    static final String WARNING="La coincidencia de los datos no garantiza que el dinero esté abonado en tu cuenta bancaria. Consulta los movimientos de tu cuenta para confirmar la recepción.";
+}

@@ -141,7 +141,7 @@ public class MainActivity extends Activity {
         toolsContent.addView(button("Cargar ejemplo ficticio",false,()->demo()));
         toolsContent.addView(button("Limpiar datos de la pantalla",false,()->{clear();showStep(1);}));
         toolsContent.addView(button("Compartir diagnóstico sin datos bancarios",false,()->shareReport()));
-        sms.addView(txt("La coincidencia no confirma un abono. Verifica los movimientos del banco. CuadraVE no lee SMS en segundo plano.",12,MUTED,false));
+        sms.addView(txt("CuadraVE no lee SMS en segundo plano.",12,MUTED,false));
         selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){
                 BankEngine.Bank b=BankEngine.Bank.values()[pos];
@@ -171,7 +171,7 @@ public class MainActivity extends Activity {
         if(continueSmsButton!=null)continueSmsButton.setEnabled(!ocrBusy&&!receiptBlocked&&currentReceipt!=null&&BankEngine.searchReference(currentReceipt.reference)!=null);
     }
     private void invalidateComparison(){
-        lastCompare=false;comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null)verdict.setTextColor(ORANGE);
+        lastCompare=false;comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(ORANGE);}
         if(resultRows!=null)resultRows.removeAllViews();refreshViewerButtons();dismissViewer();
     }
     private void goToSmsStep(){
@@ -691,14 +691,19 @@ public class MainActivity extends Activity {
         if(sms==null){verdict.setText("No hay mensaje de pago reconocido para comparar.");return;}
         BankEngine.Comparison comparison=BankEngine.compareDetails(receipt,sms);
         comparisonSnapshot=comparison;comparedReceipt=receipt;
-        renderComparison(resultRows,receipt,comparison);
+        ResultSummary summary=ResultSummary.from(comparison);
+        resultRows.addView(new ResultCard(this,summary,demoMode),new LinearLayout.LayoutParams(-1,-2));
+        verdict.setVisibility(View.GONE);
         refreshViewerButtons();
         lastCompare=comparison.allMatch();
-        ReceiptSimilarity similarity=ReceiptSimilarity.from(comparison);
-        String conclusion=comparison.different()?"Hay diferencias en los datos.":comparison.allMatch()?"Todos los criterios coinciden.":"Coincidencia parcial o datos no comparables.";
-        verdict.setTextColor(comparison.different()?DIFFERENT:comparison.allMatch()?MATCH:ORANGE);
-        verdict.setText((demoMode?"SIMULACIÓN · ":"")+"Comprobante y SMS: "+similarity.percent+"% de similitud ("+similarity.matches+" de "+similarity.total+" criterios coinciden plenamente). "+conclusion+
-            " No demuestra la autenticidad del comprobante ni confirma que el dinero esté abonado. Consulta los movimientos de tu cuenta bancaria.");
+        // Bring the result into view automatically; the original SMS remains above it.
+        pageScroll.post(()->{
+            if(currentStep!=3||comparisonSnapshot!=comparison)return;
+            android.graphics.Rect area=new android.graphics.Rect();
+            resultRows.getDrawingRect(area);
+            pageScroll.offsetDescendantRectToMyCoords(resultRows,area);
+            pageScroll.smoothScrollTo(0,Math.max(0,area.top-dp(8)));
+        });
     }
     private void dismissViewer(){
         if(zoomDialog!=null){zoomDialog.dismiss();zoomDialog=null;}
@@ -728,7 +733,8 @@ public class MainActivity extends Activity {
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(9),0,dp(9));
         if(comparisonSnapshot!=null&&comparedReceipt!=null){
             content.addView(txt("Comparación con el SMS",18,INK,true));
-            content.addView(txt(verdict.getText().toString(),14,MUTED,false));
+            content.addView(new ResultCard(this,ResultSummary.from(comparisonSnapshot),demoMode),new LinearLayout.LayoutParams(-1,-2));
+            TextView detailHeading=txt("Datos de ambas fuentes",16,INK,true);detailHeading.setPadding(0,dp(14),0,dp(4));content.addView(detailHeading);
             renderComparison(content,comparedReceipt,comparisonSnapshot);
         }else content.addView(txt("Todavía no hay una comparación. Busca y selecciona el SMS del pago.",14,MUTED,false));
         details.addView(content);panel.addView(details,new LinearLayout.LayoutParams(-1,0,1f));
@@ -778,7 +784,7 @@ public class MainActivity extends Activity {
         }
     }
     private void shareReport(){
-        String report="CuadraVE 0.18.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CuadraVE 0.19.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(currentSms!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
