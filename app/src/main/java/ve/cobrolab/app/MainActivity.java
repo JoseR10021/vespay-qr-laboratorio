@@ -35,7 +35,7 @@ public class MainActivity extends Activity {
     private boolean ocrParsed=false, demoMode=false, lastCompare=false, receiptBlocked=false, ocrBusy=false, pendingAutoCompare=false;
     private File pendingPhoto;
     private int imageSequence=0, cameraImageSequence=-1;
-    private Dialog photoReviewDialog;
+    private Dialog photoReviewDialog, whatsappChoiceDialog;
     private final java.util.concurrent.ExecutorService photoWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;
     @Override public void onCreate(Bundle state) {
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);scroll.requestApplyInsets();
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.12",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.13",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -66,16 +66,25 @@ public class MainActivity extends Activity {
         selector.setSelection(selected.ordinal());c.addView(selector,new LinearLayout.LayoutParams(-1,dp(52)));
         bankNote=txt("",13,MUTED,false);c.addView(bankNote);
         LinearLayout proof=card("2. Comprobante del cliente");
-        boolean businessInstalled=isAppInstalled("com.whatsapp.w4b");
-        boolean useBusiness=businessInstalled&&!isAppInstalled("com.whatsapp");
-        proof.addView(button(useBusiness?"Buscar imagen de WhatsApp Business":"Buscar imagen de WhatsApp",true,()->pickWhatsApp(useBusiness)));
-        if(businessInstalled&&!useBusiness)proof.addView(button("Buscar imagen de WhatsApp Business",false,()->pickWhatsApp(true)));
-        proof.addView(txt("Elige el comprobante descargado; el OCR se inicia al seleccionarlo.",13,MUTED,false));
+        Button photo=button("Tomar fotografía",true,()->capture());
+        photo.setMinHeight(dp(54));
+        proof.addView(photo);
         LinearLayout sources=new LinearLayout(this);sources.setOrientation(LinearLayout.HORIZONTAL);
-        Button photo=button("Tomar fotografía",false,()->capture()), gallery=button("Importar imagen",false,()->pick());
-        LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,dp(54),1f);left.rightMargin=dp(5);
-        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,dp(54),1f);right.leftMargin=dp(5);
-        sources.addView(photo,left);sources.addView(gallery,right);proof.addView(sources);
+        LinearLayout.LayoutParams sourcesParams=new LinearLayout.LayoutParams(-1,-2);sourcesParams.topMargin=dp(7);
+        Button gallery=button("Importar imagen",false,()->pick());
+        Button whatsapp=button("Buscar imagen de WhatsApp",false,()->chooseWhatsApp());
+        gallery.setMinHeight(dp(58));whatsapp.setMinHeight(dp(58));
+        gallery.setSingleLine(false);whatsapp.setSingleLine(false);
+        LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,-1,1f);left.rightMargin=dp(5);
+        LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,-1,1f);right.leftMargin=dp(5);
+        sources.addView(gallery,left);sources.addView(whatsapp,right);proof.addView(sources,sourcesParams);
+        TextView shareHint=txt("También puedes abrir WhatsApp o tu álbum, elegir la imagen y tocar Compartir → CobroLab. Los datos se extraen automáticamente.",13,MUTED,false);
+        String shareText=shareHint.getText().toString();
+        android.text.SpannableString emphasis=new android.text.SpannableString(shareText);
+        String action="Compartir → CobroLab";
+        int actionAt=shareText.indexOf(action);
+        emphasis.setSpan(new android.text.style.StyleSpan(Typeface.BOLD),actionAt,actionAt+action.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        shareHint.setText(emphasis);shareHint.setPadding(0,dp(9),0,dp(9));proof.addView(shareHint);
         ocrState=txt("Revisa los datos extraídos antes de comparar.",13,MUTED,false);proof.addView(ocrState);
         proof.addView(txt("Monto exacto (Bs.)",13,INK,true));amount=field("Ej. 1250,00",false);proof.addView(amount);
         proof.addView(txt("Referencia completa",13,INK,true));reference=field("Conserva los ceros iniciales",false);reference.setInputType(InputType.TYPE_CLASS_NUMBER);proof.addView(reference);
@@ -159,6 +168,35 @@ public class MainActivity extends Activity {
     }
     private void pick(){
         openImagePicker(null);
+    }
+    private void dismissWhatsAppChoice(){
+        if(whatsappChoiceDialog!=null){whatsappChoiceDialog.dismiss();whatsappChoiceDialog=null;}
+    }
+    private void chooseWhatsApp(){
+        boolean business=isAppInstalled("com.whatsapp.w4b"),regular=isAppInstalled("com.whatsapp");
+        if(!business||!regular){pickWhatsApp(business);return;}
+        // Preserve the single WhatsApp shortcut even when both editions are installed.
+        dismissWhatsAppChoice();
+        final Dialog dialog=new Dialog(this);
+        whatsappChoiceDialog=dialog;
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);panel.setPadding(dp(20),dp(19),dp(20),dp(19));
+        panel.setBackground(shape(Color.WHITE,0xffdce4e9));
+        panel.addView(txt("¿Dónde recibiste la imagen?",20,INK,true));
+        panel.addView(button("WhatsApp",true,()->{dialog.dismiss();pickWhatsApp(false);}));
+        panel.addView(button("WhatsApp Business",false,()->{dialog.dismiss();pickWhatsApp(true);}));
+        panel.addView(button("Cancelar",false,()->dialog.dismiss()));
+        dialog.setContentView(panel);dialog.setCancelable(true);
+        dialog.setOnDismissListener(d->{if(whatsappChoiceDialog==dialog)whatsappChoiceDialog=null;});
+        Window window=dialog.getWindow();
+        if(window!=null){
+            window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);window.setDimAmount(.48f);
+            window.setGravity(Gravity.CENTER);
+        }
+        dialog.show();
+        if(window!=null)window.setLayout(Math.min(dp(420),Math.max(dp(240),getResources().getDisplayMetrics().widthPixels-dp(40))),-2);
     }
     private void pickWhatsApp(boolean business){
         // Public Android document picker. The target directory is only a navigation hint;
@@ -310,7 +348,7 @@ public class MainActivity extends Activity {
         }
     }
     private void readImage(Uri uri,File temporary){
-        dismissPhotoReview();
+        dismissPhotoReview();dismissWhatsAppChoice();
         final int request=++imageSequence;
         cameraImageSequence=temporary!=null?request:-1;
         final BankEngine.Bank receiving=imageBank==null?selected:imageBank;
@@ -341,7 +379,7 @@ public class MainActivity extends Activity {
     private void clearReceiptFields(){if(amount!=null)for(EditText f:new EditText[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("");}
     private void fillReceipt(BankEngine.Receipt r){amount.setText(r.amount());reference.setText(r.reference==null?"":r.reference);date.setText(r.date==null?"":r.date);proofTime.setText(r.time==null?"":r.time);receiverBank.setText(r.receiver==null?"":r.receiver);originBank.setText(r.origin==null?"":r.origin);payerPhone.setText(r.payerPhone==null?"":r.payerPhone);}
     private void clear(){
-        dismissPhotoReview();cameraImageSequence=-1;
+        dismissPhotoReview();dismissWhatsAppChoice();cameraImageSequence=-1;
         imageSequence++;ocrBusy=false;receiptBlocked=false;ocrParsed=false;demoMode=false;lastCompare=false;pendingAutoCompare=false;
         clearReceiptFields();if(manualSms!=null)manualSms.setText("");resultRows.removeAllViews();
         ocrState.setText("Revisa los datos extraídos antes de comparar.");
@@ -512,10 +550,10 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.12.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.13.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
     }
-    @Override public void onDestroy(){dismissPhotoReview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
+    @Override public void onDestroy(){dismissPhotoReview();dismissWhatsAppChoice();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();}
 }
