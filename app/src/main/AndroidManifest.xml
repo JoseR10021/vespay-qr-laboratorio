@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- Package visibility only: discover the OS-selected default SMS app, never receive or read SMS. -->
     <queries>
+        <!-- Detect only which WhatsApp edition is installed to choose the image folder shortcut. -->
+        <package android:name="com.whatsapp" />
+        <package android:name="com.whatsapp.w4b" />
         <intent><action android:name="android.provider.Telephony.SMS_DELIVER" /></intent>
     </queries>
     <application android:allowBackup="false" android:label="CobroLab" android:theme="@style/AppTheme"

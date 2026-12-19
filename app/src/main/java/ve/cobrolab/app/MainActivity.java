@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.*;
 import android.provider.MediaStore;
+import android.provider.DocumentsContract;
 import android.provider.Telephony;
 import android.content.pm.ResolveInfo;
 import android.content.pm.PackageManager;
@@ -53,7 +54,7 @@ public class MainActivity extends Activity {
             view.setPadding(bars.left,bars.top,bars.right,bars.bottom);return insets;
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(18),dp(15),dp(18),dp(24));scroll.addView(root);setContentView(scroll);
-        root.addView(txt("COBRO LAB  •  PRUEBA 0.8",12,TEAL,true));
+        root.addView(txt("COBRO LAB  •  PRUEBA 0.9",12,TEAL,true));
         root.addView(txt("Compara tus pagos",29,INK,true));
         root.addView(txt("Fotografía o captura · OCR local",14,MUTED,false));
         LinearLayout c=card("1. Mi banco receptor");
@@ -63,12 +64,16 @@ public class MainActivity extends Activity {
         selector.setSelection(selected.ordinal());c.addView(selector,new LinearLayout.LayoutParams(-1,dp(52)));
         bankNote=txt("",13,MUTED,false);c.addView(bankNote);
         LinearLayout proof=card("2. Comprobante del cliente");
+        boolean businessInstalled=isAppInstalled("com.whatsapp.w4b");
+        boolean useBusiness=businessInstalled&&!isAppInstalled("com.whatsapp");
+        proof.addView(button(useBusiness?"Buscar imagen de WhatsApp Business":"Buscar imagen de WhatsApp",true,()->pickWhatsApp(useBusiness)));
+        if(businessInstalled&&!useBusiness)proof.addView(button("Buscar imagen de WhatsApp Business",false,()->pickWhatsApp(true)));
+        proof.addView(txt("Elige el comprobante descargado; el OCR se inicia al seleccionarlo.",13,MUTED,false));
         LinearLayout sources=new LinearLayout(this);sources.setOrientation(LinearLayout.HORIZONTAL);
-        Button photo=button("Tomar fotografía",true,()->capture()), gallery=button("Importar imagen",false,()->pick());
+        Button photo=button("Tomar fotografía",false,()->capture()), gallery=button("Importar imagen",false,()->pick());
         LinearLayout.LayoutParams left=new LinearLayout.LayoutParams(0,dp(54),1f);left.rightMargin=dp(5);
         LinearLayout.LayoutParams right=new LinearLayout.LayoutParams(0,dp(54),1f);right.leftMargin=dp(5);
         sources.addView(photo,left);sources.addView(gallery,right);proof.addView(sources);
-        proof.addView(txt("Desde WhatsApp u otra app: abre la imagen y elige Compartir → CobroLab.",13,MUTED,false));
         ocrState=txt("Revisa los datos extraídos antes de comparar.",13,MUTED,false);proof.addView(ocrState);
         proof.addView(txt("Monto exacto (Bs.)",13,INK,true));amount=field("Ej. 1250,00",false);proof.addView(amount);
         proof.addView(txt("Referencia completa",13,INK,true));reference=field("Conserva los ceros iniciales",false);reference.setInputType(InputType.TYPE_CLASS_NUMBER);proof.addView(reference);
@@ -146,10 +151,33 @@ public class MainActivity extends Activity {
     }
     private File photoDirectory(){return new File(getCacheDir(),"receipt_camera");}
     private void purgeOldPhotos(){String pending=pendingPhoto==null?"":pendingPhoto.getAbsolutePath();File[] files=photoDirectory().listFiles();if(files!=null)for(File f:files)if(f.isFile()&&!f.getAbsolutePath().equals(pending)&&System.currentTimeMillis()-f.lastModified()>3600000L)f.delete();}
+    private boolean isAppInstalled(String packageName){
+        try{getPackageManager().getApplicationInfo(packageName,0);return true;}
+        catch(PackageManager.NameNotFoundException|SecurityException e){return false;}
+    }
     private void pick(){
+        openImagePicker(null);
+    }
+    private void pickWhatsApp(boolean business){
+        // Public Android document picker. The target directory is only a navigation hint;
+        // it does not grant CobroLab access to WhatsApp or to the whole directory.
+        Uri start=DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
+                ReceiptMediaLocation.primaryDocumentId(Build.VERSION.SDK_INT,business));
+        openImagePicker(start);
+    }
+    private void openImagePicker(Uri initial){
         imageBank=selected;
         Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.setType("image/*");i.addCategory(Intent.CATEGORY_OPENABLE);
-        try{startActivityForResult(i,PICK_IMAGE);}catch(ActivityNotFoundException e){ocrState.setText("No hay una aplicación disponible para elegir imágenes.");}
+        if(initial!=null)i.putExtra(DocumentsContract.EXTRA_INITIAL_URI,initial);
+        try{startActivityForResult(i,PICK_IMAGE);}
+        catch(ActivityNotFoundException|SecurityException e){
+            if(initial!=null){
+                // Device picker may not support the requested location. Use its normal image selection.
+                openImagePicker(null);
+            }else{
+                ocrState.setText("No hay un selector de imágenes disponible. Puedes tomar una fotografía.");
+            }
+        }
     }
     private void capture(){
         imageBank=selected;
@@ -373,7 +401,7 @@ public class MainActivity extends Activity {
         demoMode=true;verdict.setText("Ejemplo ficticio preparado. Presiona Comparar.");
     }
     private void shareReport(){
-        String report="CobroLab 0.8.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
+        String report="CobroLab 0.9.0 — diagnóstico de importación voluntaria\nBanco: "+selected.label+"\nAndroid: "+Build.VERSION.RELEASE+
             "\nOCR reconocido: "+ocrParsed+"\nFormato SMS reconocido: "+(BankEngine.parseIncoming(selected,manualSms.getText().toString())!=null)+"\nCoincidencia anterior: "+lastCompare+
             "\nModo ficticio: "+demoMode+"\nSin importes, referencias, números personales ni contenido de SMS.";
         Intent send=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,report);startActivity(Intent.createChooser(send,"Compartir resultado"));
