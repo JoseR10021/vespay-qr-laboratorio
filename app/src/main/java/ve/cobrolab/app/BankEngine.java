@@ -59,7 +59,7 @@ public final class BankEngine {
         public String amount() { return String.format(Locale.US, "%d,%02d", cents/100, cents%100); }
     }
 
-    private static String normalized(String text) {
+    static String normalized(String text) {
         if (text==null) return "";
         return Normalizer.normalize(text, Normalizer.Form.NFD)
             .replaceAll("\\p{M}+", "").toLowerCase(Locale.ROOT)
@@ -140,8 +140,13 @@ public final class BankEngine {
                 incoming=genericIncoming(bank,t);
                 break;
         }
-        if(!incoming) return null;
-        long c=cents(unique(MONEY,t)); String r=unique(REF,t),d=date(t), tm=time(t);
+        if(!incoming&&!genericIncoming(bank,t)) return null;
+        String money=unique(MONEY,t);
+        if(money==null&&MONEY.matcher(t).find())return null;
+        String labelledMoney=unique(MONEY_LABEL,t);
+        if(labelledMoney==null&&MONEY_LABEL.matcher(t).find())return null;
+        if(money!=null&&labelledMoney!=null&&cents(money)!=cents(labelledMoney))return null;
+        long c=cents(money==null?labelledMoney:money); String r=unique(REF,t),d=date(t), tm=time(t);
         if(c<=0||r==null||d==null||tm==null)return null;
         if((bank==Bank.BDV||bank==Bank.BANESCO||bank==Bank.MERCANTIL)&&r.length()!=12)return null;
         if(normalizePhone(r)!=null)return null;
@@ -163,7 +168,7 @@ public final class BankEngine {
     private static boolean genericIncoming(Bank bank,String t){
         for(String alias:bank.aliases){
             String header="^"+Pattern.quote(alias)+"(?: banco universal| banco microfinanciero)?(?:\\s*[:.-]\\s*|\\s+informa[:,]?\\s+|\\s+)";
-            String positive="(?:pago\\s+m[o]vil\\s+recibido|pago recibido\\s+(?:a traves de|por)\\s+pago movil|(?:ha recibido|recibiste|recibio)\\s+(?:un\\s+)?pago movil)\\b";
+            String positive=IncomingSmsFilter.POSITIVE_HEADER;
             if(Pattern.compile(header+positive).matcher(t).find())return true;
         }
         return false;

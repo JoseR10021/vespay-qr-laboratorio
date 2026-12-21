@@ -54,11 +54,20 @@ public class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService photoWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;
     private ComparisonHistory history;
-    private TextView activeBank, receiptOnSms;
+    private TextView activeBank, receiptOnSms, duplicateDetails;
+    private LinearLayout duplicateWarning;
     private CheckBox historySwitch;
     private boolean duplicateReceipt=false;
     private boolean quick(){return prefs.getBoolean("quick_mode",true);}
     private boolean historyEnabled(){return prefs.getBoolean("history_enabled",false);}
+    private boolean canAdvanceSms(){
+        return ReceiptSearchGate.canAdvance(ocrBusy,receiptBlocked,duplicateReceipt,historyEnabled(),
+            currentReceipt==null?null:currentReceipt.reference,currentReceipt==null?null:currentReceipt.date);
+    }
+    private boolean canSearchSms(){
+        return ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,duplicateReceipt,historyEnabled(),
+            currentReceipt==null?null:currentReceipt.reference,currentReceipt==null?null:currentReceipt.date);
+    }
     private int startStep(){return quick()&&prefs.getBoolean("bank_confirmed",false)?2:1;}
     private void confirmBank(){prefs.edit().putBoolean("bank_confirmed",true).apply();}
 
@@ -100,16 +109,36 @@ public class MainActivity extends Activity {
         c.addView(button("Continuar (comprobante)",true,()->{confirmBank();showStep(2);}));
         CheckBox quickMode=new CheckBox(this);quickMode.setText("Modo rápido: recordar banco y avanzar al SMS");quickMode.setTextColor(INK);quickMode.setChecked(quick());
         c.addView(quickMode);quickMode.setOnCheckedChangeListener((v,checked)->prefs.edit().putBoolean("quick_mode",checked).apply());
-        CheckBox saveHistory=new CheckBox(this);historySwitch=saveHistory;saveHistory.setText("Guardar historial local (30 días)");saveHistory.setTextColor(INK);saveHistory.setChecked(historyEnabled());c.addView(saveHistory);
+        CheckBox saveHistory=new CheckBox(this);historySwitch=saveHistory;saveHistory.setText("Guardar historial y bloquear duplicados (30 días)");saveHistory.setTextColor(INK);saveHistory.setChecked(historyEnabled());c.addView(saveHistory);
         saveHistory.setOnCheckedChangeListener((v,checked)->{
             prefs.edit().putBoolean("history_enabled",checked).apply();
             if(!checked)history.clear();
+            else if(currentReceipt!=null&&!duplicateReceipt&&comparisonSnapshot==null){
+                duplicateReceipt=history.previouslyCompared(selected,currentReceipt);
+            }
+            refreshViewerButtons();
         });
-        c.addView(txt("El historial conserva banco, fecha, monto, últimas 4 cifras de referencia y resultado. No guarda fotos ni SMS completos.",12,MUTED,false));
+        c.addView(txt("Activa el historial para bloquear comprobantes repetidos. Guarda banco, fecha, monto, últimas 4 cifras de referencia y resultado; no guarda fotos ni SMS completos.",12,MUTED,false));
         c.addView(button("Ver historial de comparaciones",false,()->showHistory()));
 
         LinearLayout proof=card("Comprobante del cliente");proofStep=proof;
         activeBank=txt("",14,BRAND,true);proof.addView(activeBank);
+        // Visible at the top of step 2, before any navigation or SMS controls.
+        duplicateWarning=new LinearLayout(this);duplicateWarning.setOrientation(LinearLayout.VERTICAL);
+        duplicateWarning.setBackground(shape(DUPLICATE_SURFACE,DUPLICATE_RED));duplicateWarning.setPadding(dp(13),dp(13),dp(13),dp(13));
+        LinearLayout.LayoutParams warningParams=new LinearLayout.LayoutParams(-1,-2);warningParams.topMargin=dp(12);warningParams.bottomMargin=dp(8);
+        proof.addView(duplicateWarning,warningParams);
+        LinearLayout warningTitle=new LinearLayout(this);warningTitle.setGravity(Gravity.CENTER_VERTICAL);duplicateWarning.addView(warningTitle);
+        TextView warningIcon=txt("!",20,Color.WHITE,true);warningIcon.setGravity(Gravity.CENTER);
+        GradientDrawable circle=new GradientDrawable();circle.setShape(GradientDrawable.OVAL);circle.setColor(DUPLICATE_RED);warningIcon.setBackground(circle);
+        warningIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        warningTitle.addView(warningIcon,new LinearLayout.LayoutParams(dp(32),dp(32)));
+        TextView warningHeading=txt("Comprobante ya comparado",18,DUPLICATE_RED,true);warningHeading.setPadding(dp(10),0,0,0);
+        warningTitle.addView(warningHeading,new LinearLayout.LayoutParams(0,-2,1));
+        duplicateDetails=txt("",14,DUPLICATE_RED,true);duplicateDetails.setPadding(0,dp(8),0,dp(4));duplicateWarning.addView(duplicateDetails);
+        duplicateWarning.addView(txt("Esta operación ya figura en tu historial. No puedes continuar al paso del SMS. Selecciona o captura un comprobante diferente.",14,DUPLICATE_RED,false));
+        duplicateWarning.setVisibility(View.GONE);
+        duplicateWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
         proof.addView(button("Cambiar banco / ajustes",false,()->showStep(1)));
         Button photo=button("Escanear comprobante",true,()->capture());
         photo.setMinHeight(dp(54));
@@ -203,6 +232,8 @@ public class MainActivity extends Activity {
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-dp(26),dp(460)),-2);}
     }
     private void showStep(int step){
+        // Central guard: every route, including external shares and fast mode, must pass the same checks.
+        if(step==3&&!canAdvanceSms())step=2;
         if(step!=3){dismissKeyboardPaste();dismissBankNotice();}
         currentStep=step;updateSmsHint();
         bankStep.setVisibility(step==1?View.VISIBLE:View.GONE);
@@ -219,16 +250,25 @@ public class MainActivity extends Activity {
             imageResultButton.setVisibility(hasImage?View.VISIBLE:View.GONE);
             imageResultButton.setText(comparisonSnapshot!=null?"Ver comprobante (imagen) y comparación":"Ver comprobante (imagen)");
         }
-        if(continueSmsButton!=null)continueSmsButton.setEnabled(!ocrBusy&&!receiptBlocked&&currentReceipt!=null&&BankEngine.searchReference(currentReceipt.reference)!=null);
+        if(duplicateWarning!=null){
+            duplicateWarning.setVisibility(duplicateReceipt?View.VISIBLE:View.GONE);
+            if(duplicateReceipt&&currentReceipt!=null)duplicateDetails.setText("Referencia: "+present(currentReceipt.reference,false)+" · Fecha: "+present(currentReceipt.date,false));
+        }
+        if(continueSmsButton!=null){
+            continueSmsButton.setEnabled(canAdvanceSms());
+            continueSmsButton.setText(duplicateReceipt?"Continuar (bloqueado)":"Continuar (SMS banco)");
+        }
     }
     private void invalidateComparison(){
         comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(NOTICE);}
         if(resultRows!=null)resultRows.removeAllViews();refreshViewerButtons();dismissViewer();
     }
     private void goToSmsStep(){
-        if(ocrBusy){ocrState.setText("Espera a que termine el OCR.");return;}
-        if(receiptBlocked||currentReceipt==null||BankEngine.searchReference(currentReceipt.reference)==null){
-            ocrState.setText("Falta una referencia legible. Captura o importa nuevamente el comprobante.");return;
+        if(!canAdvanceSms()){
+            showStep(2);
+            if(!duplicateReceipt)ocrState.setText(ocrBusy?"Espera a que termine el OCR.":
+                "Faltan datos legibles para continuar. Captura o importa nuevamente el comprobante.");
+            return;
         }
         showStep(3);
         if(currentSms!=null)compareWhenReady();
@@ -495,14 +535,22 @@ public class MainActivity extends Activity {
         if(conflict)message="Lecturas diferentes: los campos dudosos quedan sin identificar. "+message;
         ocrState.setText(message);
         verdict.setText("Comprobante listo. Busca y pega el SMS en el paso 3.");
-        refreshViewerButtons();
         duplicateReceipt=historyEnabled()&&history.previouslyCompared(selected,r);
-        updateSmsHint();
-        if(duplicateReceipt)ocrState.append("\nAviso: esta referencia ya fue comparada para este banco y fecha.");
+        updateSmsHint();refreshViewerButtons();
+        if(duplicateReceipt){
+            pendingAutoCompare=false;clearSelectedSms();
+            ocrState.setText("Los datos del comprobante se han identificado.");
+            verdict.setText("Comprobante ya comparado. Operación bloqueada.");
+            showStep(2);return;
+        }
+        if(historyEnabled()&&r.date==null){
+            ocrState.setText("No se pudo identificar la fecha. Repite el comprobante para comprobar si ya fue comparado.");
+            pendingAutoCompare=false;showStep(2);return;
+        }
         if(pendingAutoCompare){pendingAutoCompare=false;if(currentStep==3)compareWhenReady();}
         if(currentStep==2&&PhotoReview.prompt(request==cameraImageSequence,r)){showRetake(r);return;}
         // Preserve the visible extraction in assisted mode. Quick mode shows a read-only summary on the next step.
-        if(currentStep==2&&quick()&&prefs.getBoolean("bank_confirmed",false)&&r.basic()&&!conflict){showStep(3);}
+        if(currentStep==2&&quick()&&prefs.getBoolean("bank_confirmed",false)&&r.basic()&&!conflict&&canAdvanceSms()){showStep(3);}
 
     }
     private void imageFailed(int request,BankEngine.Bank receiving){
@@ -601,7 +649,7 @@ public class MainActivity extends Activity {
             }).addOnFailureListener(err->imageFailed(request,receiving));
         }catch(Exception|OutOfMemoryError e){imageFailed(request,receiving);}
     }
-    private void clearReceiptFields(){currentReceipt=null;duplicateReceipt=false;if(amount!=null)for(TextView f:new TextView[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("No consta");updateSmsHint();}
+    private void clearReceiptFields(){currentReceipt=null;duplicateReceipt=false;if(amount!=null)for(TextView f:new TextView[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("No consta");updateSmsHint();refreshViewerButtons();}
     private void fillReceipt(BankEngine.Receipt r){
         currentReceipt=r;
         amount.setText(r.cents>0?r.amount():"No consta");
@@ -628,7 +676,7 @@ public class MainActivity extends Activity {
         if(smsHint==null)return;
         if(receiptOnSms!=null){
             BankEngine.Receipt r=currentReceipt;
-            receiptOnSms.setText(r==null?"":"Comprobante leído · "+(r.cents>0?"Bs. "+r.amount():"Monto no consta")+"\nRef. "+present(r.reference,false)+" · "+present(r.date,false)+" "+present(r.time,false)+"\nBanco receptor: "+present(r.receiver,false)+"\nBanco pagador: "+present(r.origin,false)+" · Tel.: "+present(r.payerPhone,false)+(duplicateReceipt?"\n⚠ Referencia ya comparada":""));
+            receiptOnSms.setText(r==null?"":"Comprobante leído · "+(r.cents>0?"Bs. "+r.amount():"Monto no consta")+"\nRef. "+present(r.reference,false)+" · "+present(r.date,false)+" "+present(r.time,false)+"\nBanco receptor: "+present(r.receiver,false)+"\nBanco pagador: "+present(r.origin,false)+" · Tel.: "+present(r.payerPhone,false));
             receiptOnSms.setVisibility(r==null?View.GONE:View.VISIBLE);
         }
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
@@ -638,7 +686,7 @@ public class MainActivity extends Activity {
     private static final String GOOGLE_SEARCH="com.google.android.gms.actions.SEARCH_ACTION";
     private void searchSms(){
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
-        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
+        if(!canSearchSms()){
             smsState.setText("Falta un comprobante con referencia legible.");return;
         }
         searchActionState(true);manualSearchButton.setVisibility(View.GONE);
@@ -691,7 +739,7 @@ public class MainActivity extends Activity {
     private void manualSmsSearch(){
         
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
-        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
+        if(!canSearchSms())return;
         clipboardStartedAt=System.currentTimeMillis();
         clearSelectedSms();pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
         copySearchReference(ref);
@@ -710,7 +758,7 @@ public class MainActivity extends Activity {
     private void pasteSelectedSms(){
         
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
-        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
+        if(!canSearchSms()){
             rejectImport("Primero necesitas un comprobante con la referencia legible.");return;
         }
         // Some keyboards or clipboard overlays temporarily keep window focus.
@@ -753,7 +801,7 @@ public class MainActivity extends Activity {
     private void showKeyboardPaste(){
         
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
-        if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
+        if(!canSearchSms())return;
         dismissKeyboardPaste();
         int request=imageSequence;long started=clipboardStartedAt;
         BankEngine.Bank receiving=selected;
@@ -792,12 +840,10 @@ public class MainActivity extends Activity {
                     dismissKeyboardPaste();
                     // The keyboard selection has unknown copy time. Bind it to the
                     // current receipt, rather than automatically importing old history.
-                    BankEngine.Payment parsed=BankEngine.parseIncoming(receiving,value);
-                    if(parsed==null){
-                        BankEngine.Bank detected=BankEngine.otherIncomingBank(receiving,value);
-                        if(detected!=null){rejectWrongBank(detected);return;}
-                    }
-                    if(!ClipboardFreshness.sameReceipt(currentReceipt,parsed,receiving)){
+                    IncomingSmsFilter.Result filtered=IncomingSmsFilter.inspect(receiving,value);
+                    if(filtered.status==IncomingSmsFilter.Status.WRONG_BANK){rejectWrongBank(filtered.detectedBank);return;}
+                    if(filtered.status!=IncomingSmsFilter.Status.RECOGNIZED){rejectImport(incomingFilterMessage(filtered.status));return;}
+                    if(!ClipboardFreshness.sameReceipt(currentReceipt,filtered.payment,receiving)){
                         rejectClipboard("Ese SMS del teclado no coincide con la referencia y fecha del comprobante actual o no tiene un formato reconocido. Copia el aviso correcto desde Mensajes.");return;
                     }
                     importSelectedSms(value);
@@ -856,6 +902,11 @@ public class MainActivity extends Activity {
         verdict.setText("Falta un comprobante válido.");
     }
     private void rejectImport(String reason){
+        if(!canAdvanceSms()){
+            showStep(2);
+            if(!duplicateReceipt)ocrState.setText(ocrBusy?"Espera a que termine el OCR antes de compartir el SMS.":reason);
+            return;
+        }
         showStep(3);
         clearSelectedSms();pendingAutoCompare=false;
         smsState.setText(reason);verdict.setText("No hay un mensaje válido para comparar.");
@@ -899,32 +950,39 @@ public class MainActivity extends Activity {
         dialog.show();
         if(window!=null)window.setLayout(Math.min(dp(420),Math.max(dp(240),getResources().getDisplayMetrics().widthPixels-dp(40))),-2);
     }
+    private String incomingFilterMessage(IncomingSmsFilter.Status status){
+        if(status==IncomingSmsFilter.Status.NOT_INCOMING)return "Mensaje descartado: no identifica un Pago Móvil recibido o contiene palabras de seguridad, envío, rechazo o pago pendiente. Copia solamente el aviso de recepción.";
+        return "No pudimos identificar un único aviso de pago recibido con banco, monto, referencia, fecha y hora claros. Copia el SMS correcto o verifica el movimiento en tu banca.";
+    }
     private void importSelectedSms(CharSequence chosen){
-        
+        // A shared text Intent cannot bypass the receipt/history gate, including while OCR is running.
+        if(!canAdvanceSms()){
+            showStep(2);
+            if(!duplicateReceipt)ocrState.setText(ocrBusy?"Espera a que termine el OCR antes de compartir el SMS.":"Primero importa un comprobante con los datos necesarios.");
+            return;
+        }
         clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();keyboardPasteButton.setVisibility(View.GONE);
         showStep(3);
         if(chosen==null||chosen.length()==0||chosen.length()>800){
             rejectImport("Texto vacío o demasiado largo. Copia solamente el SMS de un pago recibido.");return;
         }
         String value=chosen.toString();
-        BankEngine.Payment parsed=BankEngine.parseIncoming(selected,value);
-        if(parsed==null){
-            BankEngine.Bank detected=BankEngine.otherIncomingBank(selected,value);
-            if(detected!=null){rejectWrongBank(detected);return;}
-            rejectImport("No pudimos interpretar un aviso de pago recibido de este banco. Revisa que copiaste el SMS correcto. Si el formato no es compatible, verifica los movimientos en tu banca.");return;
-        }
+        IncomingSmsFilter.Result filtered=IncomingSmsFilter.inspect(selected,value);
+        if(filtered.status==IncomingSmsFilter.Status.WRONG_BANK){rejectWrongBank(filtered.detectedBank);return;}
+        if(filtered.status!=IncomingSmsFilter.Status.RECOGNIZED){rejectImport(incomingFilterMessage(filtered.status));return;}
+        BankEngine.Payment parsed=filtered.payment;
         if(currentReceipt==null&&!ocrBusy){rejectImport("Primero importa el comprobante y después comparte este SMS. CuadraYA no reutiliza un mensaje de otra operación.");return;}
         invalidateComparison();currentSms=parsed;manualSms.setText(value);
         searchActionState(true);manualSearchButton.setVisibility(View.GONE);analyze();compareWhenReady();
     }
     private void compareWhenReady(){
-        if(ocrBusy){pendingAutoCompare=true;verdict.setText("Mensaje listo. Se comparará al terminar el OCR.");return;}
-        if(!receiptBlocked&&currentReceipt!=null&&currentSms!=null){compare();return;}
-        verdict.setText(receiptBlocked?"Comprobante no apto. Selecciona otra imagen.":"Mensaje preparado. Falta un comprobante legible.");
+        if(!canAdvanceSms()){showStep(2);return;}
+        if(currentReceipt!=null&&currentSms!=null){compare();return;}
+        verdict.setText("Mensaje preparado. Falta un comprobante legible.");
     }
     private BankEngine.Payment analyze(){
         if(currentSms==null){smsState.setText("No hay un SMS reconocido.");return null;}
-        smsState.setText("Texto del SMS reconocido. Se conserva tal como fue compartido o copiado.");
+        smsState.setText("Aviso de pago reconocido por su contenido. El texto se conserva sin cambios; no se autentica el remitente.");
         return currentSms;
     }
     private String present(String value,boolean maskPhone){
@@ -934,20 +992,15 @@ public class MainActivity extends Activity {
         return value;
     }
     private void compare(){
+        if(!canAdvanceSms()){showStep(2);return;}
         invalidateComparison();
-        if(ocrBusy){verdict.setText("Espera a que termine el OCR.");return;}
-        if(receiptBlocked||currentReceipt==null){verdict.setText("No hay comprobante apto. Selecciona otra imagen.");return;}
         BankEngine.Receipt receipt=currentReceipt;
         BankEngine.Payment sms=analyze();
         if(sms==null){verdict.setText("No hay mensaje de pago reconocido para comparar.");return;}
         BankEngine.Comparison comparison=BankEngine.compareDetails(receipt,sms);
         comparisonSnapshot=comparison;comparedReceipt=receipt;
         ResultSummary summary=ResultSummary.from(comparison);
-        if(duplicateReceipt){
-            TextView warning=txt("⚠ Esta referencia ya se comparó anteriormente. Revisa que no estés entregando dos veces por la misma operación.",15,DIFFERENT,true);
-            warning.setPadding(dp(10),dp(10),dp(10),dp(10));resultRows.addView(warning);
-        }
-        if(historyEnabled()&&prefs.getBoolean("bank_confirmed",false))history.record(selected,receipt,summary);
+        if(historyEnabled())history.record(selected,receipt,summary);
         resultRows.addView(new ResultCard(this,summary),new LinearLayout.LayoutParams(-1,-2));
         verdict.setVisibility(View.GONE);
         refreshViewerButtons();

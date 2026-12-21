@@ -6,8 +6,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.List;
-import java.security.MessageDigest;
-import java.nio.charset.StandardCharsets;
 
 /** Private, bounded summaries only. No raw SMS, phone, receipt image or full reference. */
 final class ComparisonHistory {
@@ -15,13 +13,6 @@ final class ComparisonHistory {
     private static final long TTL_MS=30L*24*60*60*1000;
     private final SharedPreferences store;
     ComparisonHistory(Context c){store=c.getSharedPreferences("comparison_history",Context.MODE_PRIVATE);}
-    private static String key(BankEngine.Bank b,String date,String ref){
-        if(date==null||BankEngine.searchReference(ref)==null)return null;
-        try{
-            byte[] bytes=MessageDigest.getInstance("SHA-256").digest((b.name()+"|"+date+"|"+ref).getBytes(StandardCharsets.UTF_8));
-            StringBuilder result=new StringBuilder();for(byte v:bytes)result.append(String.format(java.util.Locale.ROOT,"%02x",v & 255));return result.toString();
-        }catch(java.security.NoSuchAlgorithmException e){return null;}
-    }
     private JSONArray read(){
         JSONArray data,result=new JSONArray();long now=System.currentTimeMillis();
         try{data=new JSONArray(store.getString("entries","[]"));}catch(Exception e){return result;}
@@ -34,18 +25,24 @@ final class ComparisonHistory {
         return result;
     }
     boolean previouslyCompared(BankEngine.Bank b,BankEngine.Receipt r){
-        String id=r==null?null:key(b,r.date,r.reference);if(id==null)return false;
+        String id=ReceiptHistoryKey.operationKey(b,r);if(id==null)return false;
         JSONArray list=read();
-        for(int i=0;i<list.length();i++)if(id.equals(list.optJSONObject(i).optString("id")))return true;
+        for(int i=0;i<list.length();i++){
+            JSONObject row=list.optJSONObject(i);
+            if(ReceiptHistoryKey.matches(row.optString("id"),row.optString("receipt_id"),b,r))return true;
+        }
         return false;
     }
     boolean record(BankEngine.Bank b,BankEngine.Receipt r,ResultSummary summary){
-        String id=key(b,r.date,r.reference);if(id==null)return false;
+        String id=ReceiptHistoryKey.operationKey(b,r);if(id==null)return false;
         JSONArray list=read();int found=-1;
-        for(int i=0;i<list.length();i++)if(id.equals(list.optJSONObject(i).optString("id"))){found=i;break;}
+        for(int i=0;i<list.length();i++){
+            JSONObject prior=list.optJSONObject(i);
+            if(ReceiptHistoryKey.matches(prior.optString("id"),prior.optString("receipt_id"),b,r)){found=i;break;}
+        }
         try{
             JSONObject row=new JSONObject();
-            row.put("id",id);row.put("bank",b.label);row.put("date",r.date);
+            row.put("id",id);row.put("receipt_id",id);row.put("bank",ReceiptHistoryKey.receivingBank(b,r).label);row.put("date",r.date);
             row.put("suffix",r.reference.substring(r.reference.length()-4));
             row.put("amount",r.amount());row.put("score",summary.score.percent);
             row.put("result",summary.verdictLabel());row.put("ts",System.currentTimeMillis());
