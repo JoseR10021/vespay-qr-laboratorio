@@ -25,6 +25,7 @@ final class PaymentRepository {
         if(notice==null)return false;
         try{return db.runInTransaction(()->{
             prune();PaymentDao dao=db.payments();PaymentEntry row=PaymentEntry.from(notice);
+            if(dao.recentHash(row.textHash,row.receivedAt-300000L,row.receivedAt+300000L)>0)return false;
             if(row.reference!=null){
                 // No replay of a consumed full reference, even if details have expired.
                 if(dao.used(PaymentNotice.usedKey(notice.bank,row.reference))>0)return false;

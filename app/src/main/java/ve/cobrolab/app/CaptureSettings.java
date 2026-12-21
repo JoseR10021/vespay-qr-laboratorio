@@ -30,6 +30,17 @@ final class CaptureSettings {
             lastRebind=now;android.service.notification.NotificationListenerService.requestRebind(new ComponentName(c,c.getPackageName()+".BankNoticeListener"));
         }
     }
+    static void alertLateMatch(Context c){
+        if(!BuildConfig.AUTO_CAPTURE||!consent(c)||!prefs(c).getBoolean("late_alert",false))return;
+        if(Build.VERSION.SDK_INT>=33&&c.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)return;
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(nm==null||!nm.areNotificationsEnabled())return;
+        android.app.NotificationChannel channel=new android.app.NotificationChannel("cuadraya_results","Resultados de comparación",NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setDescription("Aviso sin importe ni datos bancarios");nm.createNotificationChannel(channel);
+        android.app.PendingIntent open=android.app.PendingIntent.getActivity(c,301,new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),android.app.PendingIntent.FLAG_IMMUTABLE|android.app.PendingIntent.FLAG_UPDATE_CURRENT);
+        android.app.Notification notification=new android.app.Notification.Builder(c,"cuadraya_results").setSmallIcon(R.drawable.ic_cuadraya).setContentTitle("CuadraYA").setContentText("Hay un resultado de comparación. Revísalo en la app.").setVisibility(android.app.Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build();
+        try{nm.notify(301,notification);}catch(SecurityException ignored){}
+    }
     static long heartbeat(Context c){return prefs(c).getLong("last_allowed_event",0);}
     static void beat(Context c){prefs(c).edit().putLong("last_allowed_event",System.currentTimeMillis()).apply();}
     static String sender(Context c,BankEngine.Bank bank){return prefs(c).getString("sender_"+bank.name(),BankSources.SENDERS.get(bank));}

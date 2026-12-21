@@ -1,7 +1,7 @@
 name: Compilar CuadraYA Android
 on:
   push:
-    branches: [main, qa/cuadraya-0.30.0, qa/cuadraya-0.30.0-integracion]
+    branches: [main, qa/cuadraya-0.30.0, qa/cuadraya-0.30.0-integracion, qa/cuadraya-0.30.0-final]
   workflow_dispatch:
 permissions:
   contents: read
@@ -45,7 +45,7 @@ jobs:
               if grep -Eq 'android.permission.RECEIVE_SMS|android.provider.Telephony.SMS_RECEIVED' /tmp/permisos.txt /tmp/manifest.txt; then exit 1; fi
             fi
             if [ "$flavor" = manual ]; then
-              if grep -Eq 'BIND_NOTIFICATION_LISTENER_SERVICE|BankNoticeListener|BankSmsReceiver' /tmp/manifest.txt; then exit 1; fi
+              if grep -Eq 'BIND_NOTIFICATION_LISTENER_SERVICE|BankNoticeListener|BankSmsReceiver|android.permission.POST_NOTIFICATIONS' /tmp/manifest.txt; then exit 1; fi
             else
               grep -q 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE' /tmp/manifest.txt
               grep -q 'android.permission.RECEIVE_BOOT_COMPLETED' /tmp/permisos.txt
@@ -67,11 +67,38 @@ jobs:
           cp "$tools/lib/apksigner.jar" entrega/apksigner.jar
           cd entrega
           sha256sum *.apk apksigner.jar > SHA256.txt
-      - name: Guardar compilaciones QA (las variantes sensibles requieren distribución autorizada)
+      - name: Guardar modo manual QA
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.30.0-Android-QA
-          path: entrega/
+          name: CuadraYA-0.30.0-manual-QA
+          path: |
+            entrega/CuadraYA-0.30.0-manual-debug.apk
+            entrega/apksigner.jar
+            entrega/README.md
+            entrega/permisos-manual.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Guardar modo automatico QA (distribucion autorizada)
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuadraYA-0.30.0-automatic-QA
+          path: |
+            entrega/CuadraYA-0.30.0-automatic-debug.apk
+            entrega/apksigner.jar
+            entrega/README.md
+            entrega/permisos-automatic.txt
+          if-no-files-found: error
+          retention-days: 7
+      - name: Guardar candidatos release y variante SMS de revision
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuadraYA-0.30.0-release-review
+          path: |
+            entrega/*release-unsigned.apk
+            entrega/*smsReview-debug.apk
+            entrega/README.md
+            entrega/permisos-*.txt
+            entrega/SHA256.txt
           if-no-files-found: error
           retention-days: 7
       - name: Guardar resultados unitarios

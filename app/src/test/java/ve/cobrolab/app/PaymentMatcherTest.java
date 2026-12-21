@@ -28,5 +28,14 @@ public class PaymentMatcherTest {
         assertEquals(NOT_FOUND,test(receipt(),p("123456",123456,"2026-01-15","10:20","recibido",PaymentNotice.Origin.BANK_PUSH),false).status);
         assertEquals(AMBIGUOUS,PaymentMatcher.match(receipt(),BDV,Arrays.asList(p("00123456",123456,"2026-01-15","10:20","recibido",PaymentNotice.Origin.BANK_PUSH),p("000123456",123456,"2026-01-15","10:20","recibido",PaymentNotice.Origin.BANK_PUSH)),false,15).status);
     }
+    @Test public void acceptedWindowDisplaysWithoutFalseMismatch(){
+        BankEngine.Payment notice=p("000000123456",123456,"2026-01-15","10:23","recibido",PaymentNotice.Origin.BANK_PUSH).payment();
+        BankEngine.Comparison details=PaymentMatcher.acceptedDetails(receipt(),notice);
+        assertEquals(BankEngine.Status.PARTIAL,details.checks.get(4).status);
+        assertEquals("10:20",details.checks.get(4).receipt);
+        assertEquals("10:23",details.checks.get(4).sms);
+        assertEquals(ResultSummary.Tone.AUTOMATIC,ResultSummary.fromAutomatic(details).tone);
+        assertEquals("Aviso conciliado",ResultSummary.fromAutomatic(details).verdictLabel());
+    }
     @Test public void bankTimeWorksAcrossMidnight(){assertEquals(MATCH,test(r(BDV.label,"000000123456",123456,"2026-01-16","00:03"),p("000000123456",123456,"2026-01-15","23:59","recibido",PaymentNotice.Origin.BANK_PUSH),false).status);}
 }

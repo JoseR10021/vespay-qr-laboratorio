@@ -63,6 +63,7 @@ public class MainActivity extends Activity {
     private boolean duplicateReceipt=false;
     private TextView listeningStatus, automaticStatus;
     private Dialog captureDialog;
+    private boolean returningFromSettings,activityResumed;
     private final Handler autoHandler=new Handler(Looper.getMainLooper());
     private int autoTicket=0;
     private boolean automaticResult=false, autoChecking=false, referenceChecking=false;
@@ -379,8 +380,8 @@ public class MainActivity extends Activity {
         styleButton(b,primary);b.setMinHeight(dp(48));b.setPadding(dp(12),dp(9),dp(12),dp(9));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);b.setLayoutParams(p);b.setOnClickListener(v->action.run());return b;
     }
-    @Override protected void onResume(){super.onResume();CaptureSettings.maybeRebind(this);refreshListening();autoHandler.removeCallbacks(statusPoll);autoHandler.post(statusPoll);}
-    @Override protected void onPause(){super.onPause();autoHandler.removeCallbacks(statusPoll);}
+    @Override protected void onResume(){super.onResume();activityResumed=true;CaptureSettings.maybeRebind(this);refreshListening();autoHandler.removeCallbacks(statusPoll);autoHandler.post(statusPoll);if(returningFromSettings){returningFromSettings=false;if(captureDialog!=null&&captureDialog.isShowing())showCaptureSettings();}}
+    @Override protected void onPause(){super.onPause();activityResumed=false;autoHandler.removeCallbacks(statusPoll);}
     private void refreshListening(){
         if(listeningStatus==null)return;
         boolean active=CaptureSettings.active(this);
@@ -419,7 +420,7 @@ public class MainActivity extends Activity {
                     automaticResult=true;currentSms=res.candidate.payment();setManualButtons(false);
                     manualSms.setText("Aviso detectado · "+bank.label+"\nMonto: Bs. "+currentSms.amount()+"\nReferencia: "+currentSms.reference+"\n"+currentSms.date+" "+currentSms.time);
                     automaticMessage("✓ COINCIDENCIA DE AVISO: referencia exacta, monto exacto y fecha/hora dentro de la ventana configurada. Verifica los fondos en tu banco.",MATCH);
-                    showStep(3);compareWhenReady();break;
+                    showStep(3);compareWhenReady();if(!activityResumed)CaptureSettings.alertLateMatch(this);break;
                 case ALREADY_USED:
                     duplicateReceipt=true;receiptBlocked=true;readDecision=ReceiptReadGuard.Decision.DUPLICATE;
                     ocrState.setText("Referencia ya utilizada. No puedes pasar al paso 3.");showStep(2);break;
@@ -438,7 +439,7 @@ public class MainActivity extends Activity {
         }));
     }
     private void openSystemSettings(String action){
-        try{startActivity(new Intent(action));}catch(Exception e){Toast.makeText(this,"Consulta los ajustes del sistema.",Toast.LENGTH_LONG).show();}
+        try{returningFromSettings=true;startActivity(new Intent(action));}catch(Exception e){returningFromSettings=false;Toast.makeText(this,"Consulta los ajustes del sistema.",Toast.LENGTH_LONG).show();}
     }
     private void dialogPanel(Dialog dialog,LinearLayout panel){
         ScrollView scroll=new ScrollView(this);scroll.addView(panel);dialog.setContentView(scroll);dialog.show();
@@ -497,6 +498,11 @@ public class MainActivity extends Activity {
         EditText window=new EditText(this);window.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);window.setText(String.valueOf(repo.window()));p.addView(txt("Ventana de conciliación (minutos, 1–120)",13,MUTED,true));p.addView(window);
         p.addView(button("Guardar ajustes",false,()->{try{int n=Integer.parseInt(retention.getText().toString()),w=Integer.parseInt(window.getText().toString());if(n<1||n>90||w<1||w>120)throw new NumberFormatException();repo.options().edit().putInt("retention",n).putInt("window",w).apply();repo.cleanup();Toast.makeText(this,"Ajustes guardados",Toast.LENGTH_SHORT).show();}catch(NumberFormatException e){Toast.makeText(this,"Revisa los valores permitidos",Toast.LENGTH_SHORT).show();}}));
         long last=CaptureSettings.heartbeat(this);p.addView(txt("Último aviso bancario procesable: "+(last==0?"ninguno todavía":new java.text.SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(new Date(last))),13,MUTED,false));
+        CheckBox lateAlert=new CheckBox(this);lateAlert.setText("Avisarme si la coincidencia llega con la app en segundo plano");lateAlert.setTextColor(INK);lateAlert.setChecked(CaptureSettings.prefs(this).getBoolean("late_alert",false));p.addView(lateAlert);
+        lateAlert.setOnCheckedChangeListener((v,checked)->{
+            CaptureSettings.prefs(this).edit().putBoolean("late_alert",checked).apply();
+            if(checked&&Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},303);
+        });
         p.addView(button("Probar con un pago ficticio",true,()->runCaptureDemo()));
         p.addView(button("Desactivar detección",false,()->{CaptureSettings.prefs(this).edit().putBoolean("consent",false).putBoolean("sms_consent",false).remove("consent_at").apply();stopAutomatic();refreshListening();d.dismiss();}));
         p.addView(button("Actualizar estado",false,()->{d.dismiss();showCaptureSettings();}));
@@ -604,6 +610,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==303){if(results.length==0||results[0]!=PackageManager.PERMISSION_GRANTED)CaptureSettings.prefs(this).edit().putBoolean("late_alert",false).apply();if(captureDialog!=null&&captureDialog.isShowing())showCaptureSettings();return;}
         if(code==302){refreshListening();if(captureDialog!=null&&captureDialog.isShowing()){captureDialog.dismiss();showCaptureSettings();}return;}
         if(code==29){
             if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)openCamera(false);
@@ -1205,9 +1212,9 @@ public class MainActivity extends Activity {
         BankEngine.Receipt receipt=currentReceipt;
         BankEngine.Payment sms=analyze();
         if(sms==null){verdict.setText("No hay mensaje de pago reconocido para comparar.");return;}
-        BankEngine.Comparison comparison=BankEngine.compareDetails(receipt,sms);
+        BankEngine.Comparison comparison=automaticResult?PaymentMatcher.acceptedDetails(receipt,sms):BankEngine.compareDetails(receipt,sms);
         comparisonSnapshot=comparison;comparedReceipt=receipt;
-        ResultSummary summary=ResultSummary.from(comparison);
+        ResultSummary summary=automaticResult?ResultSummary.fromAutomatic(comparison):ResultSummary.from(comparison);
         if(historyEnabled())history.record(selected,receipt,summary);
         if(!automaticResult&&comparison.basicMatches()&&!comparison.different())PaymentRepository.get(this).manualCompared(sms,historyEnabled());
         resultRows.addView(new ResultCard(this,summary),new LinearLayout.LayoutParams(-1,-2));
@@ -1273,7 +1280,7 @@ public class MainActivity extends Activity {
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(9),0,dp(9));
         if(comparisonSnapshot!=null&&comparedReceipt!=null){
             content.addView(txt("Comparación con el SMS",18,INK,true));
-            content.addView(new ResultCard(this,ResultSummary.from(comparisonSnapshot)),new LinearLayout.LayoutParams(-1,-2));
+            content.addView(new ResultCard(this,(automaticResult?ResultSummary.fromAutomatic(comparisonSnapshot):ResultSummary.from(comparisonSnapshot))),new LinearLayout.LayoutParams(-1,-2));
             TextView payerNote=txt("Banco del pagador (informativo): "+present(comparedReceipt.origin,false)+". No debe coincidir necesariamente con tu banco.",13,MUTED,false);
             payerNote.setPadding(0,dp(9),0,0);content.addView(payerNote);
         }else content.addView(txt("Todavía no hay una comparación. Busca y selecciona el SMS del pago.",14,MUTED,false));

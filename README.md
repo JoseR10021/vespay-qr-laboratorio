@@ -39,7 +39,7 @@ el acceso a notificaciones de aplicaciones instaladas por ciertos mecanismos.
    comprobante del cliente. El paso 2 verifica historial y referencia usada
    antes de abrir el paso 3. La escucha automática busca en los pagos guardados.
 7. Si no encuentra, reintenta cada 3 s durante aproximadamente 15 s mientras
-   la operación sigue abierta. Puede iniciar una búsqueda nueva o usar el SMS
+   la operación sigue abierta. Hay aviso local genérico opcional si la app queda en segundo plano y el sistema permite notificaciones (sin datos bancarios). Puede iniciar una búsqueda nueva o usar el SMS
    manual. La app muestra el resultado y los detalles. Comprueba el saldo en el banco.
 
 La coincidencia automática exige referencia exacta, céntimos exactos, banco
@@ -73,7 +73,7 @@ personales, SMS completos o credenciales.
 
 ## Persistencia y protección
 
-Room payments: referencia/banco únicos, hash único, monto en céntimos,
+Room payments: referencia/banco únicos, hash de texto indexado (deduplicación de cinco minutos), monto en céntimos,
 fecha/hora, origen, estado recibido/conciliado/sin interpretar/conflicto,
 banco pagador si reconocido y datos de identidad limitados. La transacción
 de conciliación registra una huella de uso antes de consumir el pago.

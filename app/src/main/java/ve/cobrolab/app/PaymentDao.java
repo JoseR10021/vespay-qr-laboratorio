@@ -5,6 +5,7 @@ import java.util.List;
 public interface PaymentDao {
     @Insert(onConflict=OnConflictStrategy.IGNORE) long insert(PaymentEntry row);
     @Insert(onConflict=OnConflictStrategy.IGNORE) long use(UsedPayment row);
+    @Query("SELECT COUNT(*) FROM payments WHERE textHash=:hash AND receivedAt BETWEEN :lower AND :upper") int recentHash(String hash,long lower,long upper);
     @Query("SELECT COUNT(*) FROM used_payments WHERE id=:key") int used(String key);
     @Query("SELECT * FROM payments WHERE bank=:bank AND reference=:ref LIMIT 1") PaymentEntry exact(String bank,String ref);
     @Query("SELECT * FROM payments WHERE bank=:bank AND reference IS NOT NULL AND (reference=:ref OR (length(reference)>=8 AND length(:ref)>=8 AND (reference LIKE '%'||:ref OR :ref LIKE '%'||reference)))") List<PaymentEntry> candidates(String bank,String ref);

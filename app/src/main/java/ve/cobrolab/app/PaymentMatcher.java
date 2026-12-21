@@ -39,5 +39,15 @@ final class PaymentMatcher {
         if(BankEngine.phoneCheck(r.payerPhone,p.phone).status==BankEngine.Status.DIFFERENT)return new Result(Status.NEEDS_REVIEW,p);
         return new Result(Status.MATCH,p);
     }
+    /** Display exact-source values; accepted clock/date differences are not fraud alerts. */
+    static BankEngine.Comparison acceptedDetails(BankEngine.Receipt r,BankEngine.Payment p){
+        BankEngine.Comparison original=BankEngine.compareDetails(r,p);
+        List<BankEngine.Check> checks=new ArrayList<>(original.checks);
+        for(int i=3;i<=4;i++){
+            BankEngine.Check c=checks.get(i);
+            if(c.status==BankEngine.Status.DIFFERENT)checks.set(i,new BankEngine.Check(c.label,c.receipt,c.sms,BankEngine.Status.PARTIAL));
+        }
+        return new BankEngine.Comparison(checks);
+    }
     private static boolean within(long at,Candidate p,long window){long t=PaymentNotice.transactionTime(p.date,p.time);return t>=0&&Math.abs(t-at)<=window;}
 }

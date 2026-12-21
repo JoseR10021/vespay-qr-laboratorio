@@ -3,7 +3,7 @@ package ve.cobrolab.app;
 import androidx.annotation.NonNull;
 import androidx.room.*;
 
-@Entity(tableName="payments",indices={@Index(value={"reference","bank"},unique=true),@Index(value={"textHash"},unique=true),@Index(value={"receivedAt"})})
+@Entity(tableName="payments",indices={@Index(value={"reference","bank"},unique=true),@Index(value={"textHash"}),@Index(value={"receivedAt"})})
 public class PaymentEntry {
     @PrimaryKey(autoGenerate=true) public long id;
     @NonNull public String bank="",textHash="",state="recibido",origin="MANUAL";
