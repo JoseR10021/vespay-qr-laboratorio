@@ -126,21 +126,10 @@ public final class BankEngine {
     public static Payment parseIncoming(Bank bank,String raw) {
         String t=normalized(raw);
         if(t.length()>800||UNSAFE.matcher(t).find())return null;
-        boolean incoming=false;
-        switch(bank){
-            case BDV: incoming=t.contains("recibiste un pagomovilbdv")||t.contains("recibiste un pago movilbdv"); break;
-            case BANESCO: incoming=t.contains("banesco registro")&&t.contains("pago recibido")&&t.contains("pago movil"); break;
-            case MERCANTIL: incoming=t.contains("mercantil")&&t.contains("ha recibido un tpago"); break;
-            case BANCARIBE:
-                // Experimental: official service name, not a verified live SMS template.
-                incoming=t.contains("bancaribe")&&(t.contains("mi pago")||t.contains("mipago")||t.contains("pago movil"))
-                    &&(t.contains("pago recibido")||t.contains("ha recibido")||t.contains("recibiste")||t.contains("recibio"));
-                break;
-            default:
-                incoming=genericIncoming(bank,t);
-                break;
-        }
-        if(!incoming&&!genericIncoming(bank,t)) return null;
+        BankParserCatalog.Template template=BankParserCatalog.forBank(bank);
+        if(template==null)return null;
+        boolean legacy=template.legacyMatches(t);
+        if(!legacy&&!genericIncoming(bank,t))return null;
         String money=unique(MONEY,t);
         if(money==null&&MONEY.matcher(t).find())return null;
         String labelledMoney=unique(MONEY_LABEL,t);
@@ -148,7 +137,7 @@ public final class BankEngine {
         if(money!=null&&labelledMoney!=null&&cents(money)!=cents(labelledMoney))return null;
         long c=cents(money==null?labelledMoney:money); String r=unique(REF,t),d=date(t), tm=time(t);
         if(c<=0||r==null||d==null||tm==null)return null;
-        if((bank==Bank.BDV||bank==Bank.BANESCO||bank==Bank.MERCANTIL)&&IncomingSmsFilter.kind(raw)==IncomingSmsFilter.Kind.MOBILE&&r.length()!=12)return null;
+        if(legacy&&template.legacyReferenceLength>0&&IncomingSmsFilter.kind(raw)==IncomingSmsFilter.Kind.MOBILE&&r.length()!=template.legacyReferenceLength)return null;
         if(normalizePhone(r)!=null)return null;
         return new Payment(bank,c,r,d,tm,smsPayerPhone(bank,t));
     }

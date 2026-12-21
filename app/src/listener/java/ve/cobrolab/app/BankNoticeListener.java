@@ -1,7 +1,8 @@
 package ve.cobrolab.app;
 
 import android.app.Notification;
-import android.app.Person;
+import androidx.core.app.Person;
+import androidx.core.app.NotificationCompat;
 import android.content.ComponentName;
 import android.os.*;
 import android.provider.Telephony;
@@ -20,15 +21,17 @@ public class BankNoticeListener extends NotificationListenerService {
         }
     }
     @Override public void onNotificationPosted(StatusBarNotification sbn){
+        try{process(sbn);}catch(RuntimeException malformed){/* Ignore malformed or inaccessible notification extras, never log content. */}
+    }
+    private void process(StatusBarNotification sbn){
         if(sbn==null||!CaptureSettings.consent(this)||!CaptureSettings.notificationAccess(this))return;
         String pkg=sbn.getPackageName();
         if(BankSources.SMS_PACKAGES.contains(pkg)&&pkg.equals(Telephony.Sms.getDefaultSmsPackage(this))){
             // Do not infer the sender from the conversation title or a message body.
-            if(Build.VERSION.SDK_INT<28)return;
-            Notification.MessagingStyle style=Notification.MessagingStyle.extractMessagingStyleFromNotification(sbn.getNotification());
+            NotificationCompat.MessagingStyle style=NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(sbn.getNotification());
             if(style==null)return;
-            for(Notification.MessagingStyle.Message msg:style.getMessages()){
-                Person sender=msg.getSenderPerson();
+            for(NotificationCompat.MessagingStyle.Message msg:style.getMessages()){
+                Person sender=msg.getPerson();
                 if(sender==null||sender.getUri()==null||!sender.getUri().startsWith("tel:"))continue;
                 BankEngine.Bank bank=BankSources.bySender(sender.getUri(),CaptureSettings.senders(this));
                 if(bank==null)continue;
@@ -47,7 +50,10 @@ public class BankNoticeListener extends NotificationListenerService {
         if(!big.isEmpty())variants.add(big);if(!body.isEmpty())variants.add(body);
         if(!title.isEmpty()){variants.add(title+" "+body);if(!big.isEmpty())variants.add(title+" "+big);}
         CharSequence[] lines=x.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if(lines!=null&&lines.length==1)variants.add(value(lines[0]));
+        if(lines!=null&&lines.length>0&&lines.length<=8){
+            StringBuilder joined=new StringBuilder();for(CharSequence line:lines){String part=value(line);if(!part.isEmpty()){variants.add(part);joined.append(part).append(' ');}}
+            if(joined.length()<=800){variants.add(joined.toString());if(!title.isEmpty())variants.add(title+" "+joined);}
+        }
         PaymentNotice chosen=null;
         for(String candidate:variants){
             PaymentNotice event=PaymentNotice.fromKnownSource(bank,candidate,PaymentNotice.Origin.BANK_PUSH,at);

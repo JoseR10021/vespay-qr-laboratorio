@@ -1,42 +1,142 @@
-# CuadraYA 0.29.0 — Validación Android
+# CuadraYA 0.30.0 — integración QA de detección local
 
-CuadraYA compara los datos visibles de un capture de Pago Móvil con el texto de un SMS bancario que el comerciante copia o comparte. No tiene conexión bancaria, no procesa pagos y no confirma abonos. Esta distribución privada está destinada a validar el funcionamiento con los bancos de Venezuela antes de publicar la aplicación.
+Android nativo Java 17 (base existente), minSdk 26, targetSdk 35, CameraX y ML Kit OCR.
+Paquete ve.cobrolab.app. No se conecta a entidades bancarias, no mueve dinero
+y no certifica que los fondos hayan sido abonados. El código de comparación
+manual y cámara de la versión 0.29.0 se conserva; véase MANUAL-0.29.md
+para ese flujo histórico (sus declaraciones de permisos se aplicaban a 0.29).
 
-## Uso
-1. Instala el APK únicamente si el dispositivo lo permite. Mantén Play Protect activado; si hay una advertencia de seguridad o bloqueo, detén la instalación y avisa al desarrollador.
-2. Lee el aviso inicial y pulsa **Entendido, empezar**. Se recuerda la aceptación localmente.
-3. En **Banco receptor**, elige el banco donde recibes tus pagos. El código de cuatro dígitos identifica la institución, no es un número de remitente SMS. La selección queda guardada. El modo rápido (activado inicialmente) omite este paso a partir de la próxima operación; puedes cambiar de banco o desactivar el modo desde Ajustes.
-4. En **Comprobante del cliente**, toma una fotografía, sube un capture o busca una imagen local de WhatsApp. También puedes compartir una imagen desde WhatsApp o el álbum con CuadraYA. El OCR se ejecuta en el dispositivo y los datos quedan visibles, sin edición. Al fotografiar otra pantalla, toca los números para enfocar y evita los reflejos. La cámara aplica hasta tres lecturas locales de la misma foto: original con orientación y tamaño acotados, contraste y nitidez moderada, y una variante de lectura de pantalla si faltan datos esenciales. No se inventan campos ni se recupera una discrepancia por mayoría; los valores contradictorios siguen sin identificar. El visor ajusta la vista previa al área útil sin deformar la imagen, reduciendo únicamente bandas negras exteriores que reconozca como vacías. La imagen original completa sigue disponible al pulsar Ampliar imagen. El ajuste visual no interviene en el OCR. El escáner inteligente usa la cámara con permiso explícito y captura tras dos lecturas consecutivas estables de monto, fecha y referencia; la imagen final pasa por el OCR original. Se mantiene la cámara normal. Con modo rápido y datos esenciales completos y sin conflicto, se abre el paso SMS automáticamente y se muestra el resumen del comprobante; puedes regresar a verlo completo. En modo asistido pulsa **Continuar (SMS banco)**. En ambos modos, el OCR debe registrar una lectura nueva antes de habilitar el paso SMS. Si el comprobante ya fue leído, aparece una alerta roja y el botón Continuar queda deshabilitado.
-5. Pulsa **Buscar SMS por referencia**. CuadraYA envía la referencia exacta al buscador de la app de Mensajes predeterminada si admite esa acción. Si no, hay una alternativa manual. Al pulsar Buscar SMS se coloca la nueva referencia en el portapapeles. Se rechazan textos copiados antes de la comparación/búsqueda actual y la referencia aislada; copia el aviso completo después de iniciar la búsqueda. Selecciona únicamente el SMS del pago recibido, cópialo, vuelve a CuadraYA y toca **Pegar mensaje copiado** (o compártelo con CuadraYA). Si Android no entrega el texto al pegado directo o el teclado lo conserva únicamente en su historial, aparece **Pegar desde el teclado**: selecciona un SMS completo de una sola vez. Este método verifica referencia y fecha frente al comprobante actual antes de importar el texto de solo lectura; no permite escritura por caracteres ni edición del SMS importado.
-   Si el SMS corresponde a otro banco reconocido, aparece un aviso propio de CuadraYA con el banco configurado y el detectado. No se importa el mensaje ni se compara; puedes revisar tu banco receptor o buscar el SMS correcto. El aviso de privacidad del portapapeles de Android es independiente.
-6. La comparación aparece automáticamente: muestra los seis criterios, los valores de ambas fuentes y el porcentaje, aunque coincidan al 100 %. Si un dato no consta o un teléfono está parcialmente oculto, no se considera coincidencia completa. El banco del pagador es informativo. El botón del visor permite ampliar la imagen y ver la comparación.
-7. Confirma los movimientos de tu cuenta desde la banca antes de entregar un producto o servicio. Pulsa **Listo / Nueva comparación** para empezar de nuevo.
+## Modalidades de compilación
 
-## Catálogo
-27 instituciones de los catálogos consultados de códigos de pago móvil/interbancario, incluyendo Banco Agrícola de Venezuela e Instituto Municipal de Crédito Popular, cuya disponibilidad de pago móvil debe confirmarse. Se excluye el Banco Central de Venezuela (no es un banco receptor comercial). Los códigos y nombres están en BankEngine.Bank; los alias históricos (Mi Banco/R4, Bicentenario/BDT) están alineados con los nombres actuales.
-Fuentes consultadas: https://docs.alibanca.com/bancos y https://linksve.com/herramientas/codigos-de-bancos. El documento BCV enlazado desde LinksVE no pudo abrirse directamente; por tanto el catálogo debe confirmarse durante la validación real.
+- **manual**: cámara/OCR y SMS aportado por el usuario. No contiene servicio de
+  escucha, receptor SMS ni sus permisos. Puede probar Room y el bloqueo local.
+- **automatic**: modo manual más NotificationListenerService, consentimiento
+  explícito, escucha filtrada y Room. Sin READ_SMS ni RECEIVE_SMS.
+- **smsReview**: añade recepción de SMS nuevos, opcional y con permiso de Android.
+  No lee la bandeja de entrada. Es una variante de laboratorio que requiere
+  revisar la política aplicable y utilizar una distribución autorizada.
 
-Formatos SMS: se mantienen los formatos ya observados para Banco de Venezuela, Banesco y Mercantil y el reconocimiento de Bancaribe (pendiente de muestra real). Para formatos generales de todos los bancos, se acepta únicamente texto cuyo encabezado identifica explícitamente el banco seleccionado, manifiesta una recepción de Pago Móvil y contiene monto, referencia, fecha y hora inequívocos. Los formatos no reconocidos no se consideran coincidencias; se deben contrastar con muestras reales anonimizadas. El banco receptor no se inventa a partir de la selección del usuario. La identidad y autenticidad del remitente no se verifican: solo se compara texto aportado voluntariamente.
+No desactivar Play Protect ni instalar si el sistema bloquea el APK.
+Un APK compilado no implica revisión/aprobación de Play. Android puede restringir
+el acceso a notificaciones de aplicaciones instaladas por ciertos mecanismos.
 
-## Filtro por contenido (sin número de remitente)
-Todos los mensajes pegados, compartidos y recibidos mediante el teclado pasan por el mismo filtro local `IncomingSmsFilter`. Reconoce expresiones de recepción de Pago Móvil (incluidos PagoMovilBDV, Tpago, Mi Pago y variantes de abono/acreditación), descarta códigos de seguridad, mensajes no bancarios, pagos salientes, pendientes/rechazados y otros textos ambiguos. Exige la identificación inequívoca de un banco mediante un formato conocido, más monto, referencia, fecha y hora. No asigna el banco desde la selección del usuario si no consta en el formato. No acepta dos bancos posibles ni importes o referencias contradictorios. No requiere números de remitente; tampoco verifica la autenticidad del SMS. Las variantes generales nuevas son sintéticas y deben probarse con ejemplos reales anonimizados.
+## Configuración y flujo
 
-El mismo filtro queda preparado como componente independiente para una futura integración automática autorizada. En esta APK no existe recepción de mensajes en segundo plano, ni solicitud de acceso a SMS o notificaciones. Para un futuro modo automático, se requiere declaración y revisión de Google Play para el uso de SMS en verificación de transacciones financieras, consentimiento expreso del usuario, permisos mínimos y procesamiento local. El filtro por palabras no reduce por sí mismo el alcance de un permiso del sistema. No pedir desactivar Play Protect ni utilizar el acceso a códigos de verificación para detectar pagos.
+1. Banco receptor: selecciona tu banco. En una variante automática, entra en
+   Configurar detección automática. Lee el consentimiento explícito.
+2. Concede acceso a notificaciones si Android lo permite. Si el dispositivo
+   bloquea este acceso, conserva el modo manual. El permiso directo de SMS solo
+   se presenta en smsReview y exige consentimiento adicional.
+3. Configura el origen: remitente exacto conocido o aplicación bancaria
+   reconocida, instalada desde Google Play y aprobada por el comerciante.
+   Se guarda una huella de su certificado; no se confía en un nombre escrito
+   en el texto. Las fuentes permanecen configuradas al cambiar de banco.
+4. Si el servicio se suspende, revisa los ajustes normales de batería/inicio
+   automático del fabricante. No es requisito para el modo manual.
+5. Pulsa Probar: genera datos ficticios en un Room **en memoria**, prueba
+   inserción, duplicado, conciliación y bloqueo; no crea pagos reales.
+6. Espera un aviso real de recepción. Comprueba Pagos recibidos. Escanea el
+   comprobante del cliente. El paso 2 verifica historial y referencia usada
+   antes de abrir el paso 3. La escucha automática busca en los pagos guardados.
+7. Si no encuentra, reintenta cada 3 s durante aproximadamente 15 s mientras
+   la operación sigue abierta. Puede iniciar una búsqueda nueva o usar el SMS
+   manual. La app muestra el resultado y los detalles. Comprueba el saldo en el banco.
 
-## Opciones nuevas
-- **Bloqueo obligatorio de duplicados:** en el paso Comprobante se registra localmente una huella de fecha/referencia de toda lectura válida, antes de habilitar SMS. La identidad tiene en cuenta el banco receptor reconocido en el comprobante, nunca el seleccionado; si el banco no consta se considera coincidencia cualquier registro con la misma referencia y fecha. Un comprobante repetido mediante foto, galería o compartir queda bloqueado en el paso 2, aunque se haya leído antes sin comparar SMS. Se requieren monto, referencia y fecha legibles para dar por válida una primera lectura. Si falla el registro local no se permite continuar. Los identificadores anteriores disponibles se migran una vez; los registros que ya se borraron o nunca se guardaron no pueden recuperarse. El registro de huellas se conserva mientras permanezcan los datos de la app; no contiene fotos, SMS, teléfonos ni referencias completas en claro. No se elimina al borrar los reportes. Una lectura incompleta no consume una operación nueva. Volver dentro de la misma comparación activa no es una nueva lectura.
-- **Historial opcional de resultados:** máximo 200 resúmenes durante 30 días. Desactivar o borrar el historial elimina solo los resúmenes; no elimina el bloqueo de duplicados.
-- La cámara inteligente requiere permiso de cámara. La galería, compartir desde otras aplicaciones y la comparación asistida funcionan sin otorgarlo. El escáner requiere validación física. Se eliminó por completo el módulo experimental de acceso a notificaciones de 0.26.0; no se solicita acceso a notificaciones ni se leen avisos en segundo plano.
-- No se solicita acceso a la bandeja SMS, notificaciones, accesibilidad, contacto o Internet.
+La coincidencia automática exige referencia exacta, céntimos exactos, banco
+receptor reconocido en OCR, fecha/hora dentro de la ventana (15 minutos por
+defecto) y ausencia de contradicción de teléfono si ambos lo tienen. Una
+referencia parcial de ocho o más dígitos se presenta para revisión, nunca
+consume automáticamente. El importe diferente o conflicto no confirma.
+La hora se interpreta en America/Caracas. Los avisos manuales nunca se usan
+como origen automático; se guardan sus datos solo si el historial está activo.
 
-## Privacidad
-- No se solicita acceso directo a SMS, notificaciones, accesibilidad, contactos, llamadas, Internet ni ubicación. La cámara normal se abre mediante un Intent explícito; el escáner opcional solicita cámara. La fotografía temporal se elimina tras el OCR o al cancelar.
-- Se procesa la imagen elegida y el texto que el usuario pega o comparte; no se consulta la bandeja de Mensajes ni las conversaciones de WhatsApp. Nunca copies códigos de seguridad.
-- El OCR es local. No hay servidor ni envío automático; la referencia se copia al portapapeles únicamente al pulsar una acción de búsqueda. El SMS se lee del portapapeles solo al pulsar Pegar, si su fecha de copia corresponde a la comparación/búsqueda actual. El método alternativo recibe únicamente el bloque que el usuario pega expresamente en el diálogo; no consulta el historial del teclado ni permite editar el SMS incorporado.
-- Se guardan el banco receptor, las opciones locales y la aceptación del mensaje de bienvenida. El registro obligatorio conserva huellas locales de las lecturas, sin datos completos; si se activa el historial, también se guardan resúmenes de comparación limitados. No se guardan fotos ni textos completos. El identificador de instalación sigue siendo ve.cobrolab.app.
-- Esta versión no tiene pantalla de prueba, simulaciones ni diagnóstico de laboratorio. Las pruebas automatizadas se conservan únicamente en el código de desarrollo.
+## Orígenes y formatos
 
-No desactives Play Protect. Si el dispositivo muestra una advertencia, no instales esta versión y comunica el mensaje al desarrollador.
+BankSources contiene un catálogo explícito (10 paquetes de apps bancarias);
+los demás bancos del catálogo se conservan para comparación manual y remitentes
+configurados. Remitentes iniciales facilitados por el usuario: BDV 2662,
+Banesco 823, Mercantil 500. No se inventan los restantes. Los paquetes
+reconocidos han de corresponder a una app de Play y su firma se registra
+al aprobarla; es un control de origen, no una certificación bancaria.
+Para avisos SMS por notificación solamente se acepta el paquete de mensajería
+predeterminado si está reconocido y un remitente individual con URI tel:
+coincidente; títulos/nombres visibles no bastan. Android y cada app de
+mensajería pueden omitir esos metadatos. El receptor directo es alternativo.
 
-## Compilación
-GitHub Actions ejecuta Java 17, Gradle 8.9, Android SDK 35, pruebas unitarias, compilación APK y verificación de firma, permisos y componentes. La firma de distribución QA se aplica con una clave local exclusiva para pruebas y se vuelve a verificar con apksigner; no se guarda dicha clave en el repositorio.
+BankParserCatalog centraliza un perfil versionado por banco. IncomingSmsFilter y BankEngine reutilizan las reglas legadas para BDV,
+Banesco, Mercantil y Bancaribe, más formatos genéricos conservadores para las
+27 instituciones. Se añadió recepción de transferencias y depósitos.
+Los ejemplos son **ficticios**, no validaciones de formatos reales de cada banco.
+En mensajes que no se interpretan, se conserva un marcador y hash sin texto
+crudo, solo si parecen una recepción bancaria. No se guardan OTP, notificaciones
+personales, SMS completos o credenciales.
+
+## Persistencia y protección
+
+Room payments: referencia/banco únicos, hash único, monto en céntimos,
+fecha/hora, origen, estado recibido/conciliado/sin interpretar/conflicto,
+banco pagador si reconocido y datos de identidad limitados. La transacción
+de conciliación registra una huella de uso antes de consumir el pago.
+Se conservan los hashes de referencias usadas y el ReceiptLedger de 0.29
+aunque se borre la lista. Retención de datos detallados: 30 días por defecto,
+configurable 1–90, limpieza al abrir/recibir y trabajo periódico de Android.
+El listado muestra el día de Venezuela y búsqueda local.
+Android concede acceso de notificaciones amplio; solo se almacenan datos
+de pagos de fuentes seleccionadas. No se pide INTERNET, acceso a contactos,
+accesibilidad ni lectura de la bandeja SMS. No hay servidor ni backup.
+Incluso con origen configurado, un SMS puede ser suplantado. Verificar fondos
+en el banco sigue siendo indispensable.
+
+El listener es administrado por Android; se solicita rebind cuando el permiso
+está concedido, al reconectar y al reiniciar. El heartbeat muestra conexión y
+último evento bancario procesable, no actividad personal. No se añade FGS
+artificial: no garantiza entrega y su tipo/distribución requiere evaluación.
+La app no lee retrospectivamente el historial de notificaciones.
+
+## Verificación
+
+81 ejemplos sintéticos (tres tipos por cada uno de los 27 bancos), más pruebas
+de formatos previos, filtros de seguridad, comparación, referencias usadas,
+origen permitido, importación de SMS, cámara/estructura y duplicados.
+
+En Android de laboratorio, primero prueba la configuración, luego un aviso
+real de prueba autorizado (banco y remitente configurados). Intenta escanear
+dos veces el mismo recibo (bloqueo rojo en paso 2). Comprueba variaciones de
+monto, tiempo y referencia. Tras reiniciar, comprueba el estado del listener.
+
+Prueba NEGATIVA de notificación con ADB (el origen com.android.shell no está
+autorizado y no debe crear ningún pago):
+```sh
+adb shell cmd notification post -t "CuadraYA QA" cuad_test "BDV: Pago móvil recibido Bs. 10,00 el 15/01/2026 10:20 Ref: 000000123456"
+```
+La prueba positiva de código/Room es el botón Probar. No simules mensajes desde
+un remitente verdadero para evadir la comprobación de origen. Se requieren
+avisos reales de prueba para validar la entrega y plantillas de cada banco.
+
+## Build y firma
+
+JDK 17, Android SDK 35/build-tools 35.0.0, Gradle 8.9 (la base no contiene
+wrapper); si has generado el wrapper puedes utilizar ./gradlew en su lugar.
+
+```sh
+gradle :app:testManualDebugUnitTest :app:assembleManualDebug
+gradle :app:testAutomaticDebugUnitTest :app:assembleAutomaticDebug
+gradle :app:testSmsReviewDebugUnitTest :app:assembleSmsReviewDebug
+gradle :app:assembleAutomaticRelease :app:bundleAutomaticRelease
+```
+Release tiene debuggable=false y R8. Android Studio: abrir proyecto,
+Build > Generate Signed Bundle / APK, seleccionar la variante autorizada,
+usar el almacén de claves de producción del propietario, guardar las claves
+fuera de Git y verificar con apksigner verify --verbose --print-certs.
+Para distribuir actualizaciones con el mismo applicationId debe utilizarse
+la firma correspondiente o el mecanismo Play App Signing. La clave QA es
+distinta de producción. Antes de publicar smsReview, comprobar la excepción
+de verificación de transacciones financieras y declarar el uso de SMS; no
+implica aprobación automática. Revisar también consentimiento y datos de
+notificaciones.
+
+Documentación oficial:
+- https://developer.android.com/reference/android/service/notification/NotificationListenerService
+- https://developer.android.com/reference/androidx/core/app/NotificationCompat.MessagingStyle
+- https://support.google.com/googleplay/android-developer/answer/10208820
+- https://developer.android.com/studio/publish/app-signing

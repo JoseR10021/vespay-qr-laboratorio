@@ -282,7 +282,7 @@ public class MainActivity extends Activity {
     private void goToSmsStep(){
         if(!canAdvanceSms()){
             showStep(2);
-            if(!duplicateReceipt)ocrState.setText(ocrBusy?"Espera a que termine el OCR.":
+            if(!duplicateReceipt)ocrState.setText(ocrBusy||referenceChecking?"Espera a que termine la verificación.":
                 "Faltan datos legibles para continuar. Captura o importa nuevamente el comprobante.");
             return;
         }
@@ -503,14 +503,11 @@ public class MainActivity extends Activity {
         p.addView(button("Cerrar",false,d::dismiss));dialogPanel(d,p);
     }
     private void runCaptureDemo(){
-        String raw=selected.label+": Pago móvil recibido por Bs. 1.234,56 el 15/01/2026 10:20 Referencia: 000000123456";
-        PaymentNotice n=PaymentNotice.fromKnownSource(selected,raw,PaymentNotice.Origin.BANK_PUSH,System.currentTimeMillis());
-        boolean ok=false;
-        if(n!=null&&n.payment!=null){
-            BankEngine.Receipt r=new BankEngine.Receipt(123456,"000000123456","2026-01-15","10:20",selected.label,null,null);
-            ok=PaymentMatcher.match(r,selected,Collections.singletonList(PaymentEntry.from(n).candidate()),false,15).status==PaymentMatcher.Status.MATCH;
-        }
-        new AlertDialog.Builder(this).setTitle(ok?"Prueba del motor correcta":"La prueba no coincidió").setMessage("Simulación aislada de extracción y conciliación con datos ficticios. No genera un pago real ni verifica la entrega de notificaciones del banco.").setPositiveButton("Cerrar",null).show();
+        Toast.makeText(this,"Verificando motor y almacenamiento aislado…",Toast.LENGTH_SHORT).show();
+        PaymentRepository.get(this).demo(selected,ok->runOnUiThread(()->{
+            if(isFinishing()||isDestroyed())return;
+            new AlertDialog.Builder(this).setTitle(ok?"Prueba local correcta":"La prueba no coincidió").setMessage("Simulación de extracción, persistencia Room temporal, conciliación y bloqueo de reutilización. No genera un pago real ni verifica la entrega de notificaciones del banco.").setPositiveButton("Cerrar",null).show();
+        }));
     }
     private void showReceivedPayments(){
         Dialog d=new Dialog(this);d.requestWindowFeature(Window.FEATURE_NO_TITLE);LinearLayout p=settingsPanel("Pagos recibidos");
@@ -1212,7 +1209,7 @@ public class MainActivity extends Activity {
         comparisonSnapshot=comparison;comparedReceipt=receipt;
         ResultSummary summary=ResultSummary.from(comparison);
         if(historyEnabled())history.record(selected,receipt,summary);
-        if(!automaticResult&&comparison.basicMatches()&&!comparison.different())PaymentRepository.get(this).manualCompared(sms);
+        if(!automaticResult&&comparison.basicMatches()&&!comparison.different())PaymentRepository.get(this).manualCompared(sms,historyEnabled());
         resultRows.addView(new ResultCard(this,summary),new LinearLayout.LayoutParams(-1,-2));
         verdict.setVisibility(View.GONE);
         refreshViewerButtons();

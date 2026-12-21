@@ -14,6 +14,15 @@ public class PaymentNoticeTest {
         }
         assertEquals(81,count);
     }
+    @Test public void genericReferenceLengthAndProfiles(){
+        for(BankEngine.Bank b:BankEngine.Bank.values()){
+            assertNotNull(BankParserCatalog.forBank(b).version);
+            for(String ref:new String[]{"123456","000000000000123456"}){
+                PaymentNotice n=PaymentNotice.fromKnownSource(b,b.label+": Transferencia recibida por Bs. 1.234,56 el 15/01/2026 10:20 Referencia: "+ref,PaymentNotice.Origin.BANK_PUSH,1000);
+                assertNotNull(n);assertNotNull(n.payment);assertEquals(ref,n.payment.reference);
+            }
+        }
+    }
     @Test public void onlyKnownSourceAndIncomingOperation(){
         String raw="Pago móvil recibido por Bs. 30,00 el 15/01/2026 10:20 Referencia: 000000123456";
         assertNull(PaymentNotice.fromKnownSource(null,raw,PaymentNotice.Origin.BANK_PUSH,1000));
