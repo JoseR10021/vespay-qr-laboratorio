@@ -1,17 +1,14 @@
 package ve.cobrolab.app;
 
-/** All entry points to the SMS step use the same fail-closed receipt checks. */
+/** No route may open SMS without an admitted receipt from the current OCR request. */
 final class ReceiptSearchGate {
     private ReceiptSearchGate(){}
-    static boolean canAdvance(boolean busy,boolean blocked,boolean duplicate,boolean historyEnabled,String reference,String date){
-        return !busy&&!blocked&&!duplicate&&BankEngine.searchReference(reference)!=null
-            &&(!historyEnabled||date!=null&&!date.isEmpty());
+    static boolean canAdvance(boolean busy,boolean blocked,ReceiptReadGuard.Decision read,int admittedSequence,int currentSequence,BankEngine.Receipt receipt){
+        return !busy&&!blocked&&read==ReceiptReadGuard.Decision.NEW_READ
+            &&admittedSequence>=0&&admittedSequence==currentSequence&&receipt!=null&&receipt.basic()
+            &&ReceiptReadGuard.operationHash(receipt)!=null;
     }
-    static boolean canOpen(int step,boolean busy,boolean blocked,boolean duplicate,boolean historyEnabled,String reference,String date){
-        return step==3&&canAdvance(busy,blocked,duplicate,historyEnabled,reference,date);
-    }
-    // Existing standalone search contract: no history involved.
-    static boolean canOpen(int step,boolean busy,boolean blocked,String reference){
-        return canOpen(step,busy,blocked,false,false,reference,null);
+    static boolean canOpen(int step,boolean busy,boolean blocked,ReceiptReadGuard.Decision read,int admittedSequence,int currentSequence,BankEngine.Receipt receipt){
+        return step==3&&canAdvance(busy,blocked,read,admittedSequence,currentSequence,receipt);
     }
 }

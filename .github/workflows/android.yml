@@ -1,7 +1,7 @@
 name: Compilar CuadraYA Android
 on:
   push:
-    branches: [main, qa/cuadraya-0.28.0]
+    branches: [main, qa/cuadraya-0.29.0]
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,18 +52,19 @@ jobs:
           grep -q 'image/\*' /tmp/manifest.txt
           grep -q 'text/plain' /tmp/manifest.txt
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/badging.txt
-          grep -Fq "package: name='ve.cobrolab.app' versionCode='28'" /tmp/badging.txt
+          grep -Fq "package: name='ve.cobrolab.app' versionCode='29'" /tmp/badging.txt
           grep -Fq "application-label:'CuadraYA'" /tmp/badging.txt
           grep -q 'application-icon-' /tmp/badging.txt
           mkdir -p entrega
-          cp "$APK" entrega/CuadraYA-0.28.0.apk
+          cp "$APK" entrega/CuadraYA-0.29.0.apk
           cp README.md entrega/
+          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" entrega/apksigner.jar
           cd entrega
-          sha256sum CuadraYA-0.28.0.apk > SHA256.txt
+          sha256sum CuadraYA-0.29.0.apk apksigner.jar > SHA256.txt
       - name: Guardar APK y guía
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.28.0-Android
+          name: CuadraYA-0.29.0-Android
           path: entrega/
           if-no-files-found: error
           retention-days: 7

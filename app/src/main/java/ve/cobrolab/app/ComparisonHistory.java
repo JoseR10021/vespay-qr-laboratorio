@@ -24,14 +24,15 @@ final class ComparisonHistory {
         if(result.length()!=data.length())store.edit().putString("entries",result.toString()).apply();
         return result;
     }
-    boolean previouslyCompared(BankEngine.Bank b,BankEngine.Receipt r){
-        String id=ReceiptHistoryKey.operationKey(b,r);if(id==null)return false;
-        JSONArray list=read();
+    java.util.Set<String> legacyReceiptIds(){
+        java.util.Set<String> ids=new java.util.HashSet<>();JSONArray list=read();
         for(int i=0;i<list.length();i++){
             JSONObject row=list.optJSONObject(i);
-            if(ReceiptHistoryKey.matches(row.optString("id"),row.optString("receipt_id"),b,r))return true;
+            for(String key:new String[]{"id","receipt_id"}){
+                String value=row.optString(key);if(value.matches("[a-f0-9]{64}"))ids.add(value);
+            }
         }
-        return false;
+        return ids;
     }
     boolean record(BankEngine.Bank b,BankEngine.Receipt r,ResultSummary summary){
         String id=ReceiptHistoryKey.operationKey(b,r);if(id==null)return false;
