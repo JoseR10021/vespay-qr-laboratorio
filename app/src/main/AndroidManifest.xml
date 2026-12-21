@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.READ_SMS" tools:node="remove" />
     <uses-permission android:name="android.permission.SEND_SMS" tools:node="remove" />
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <!-- Package visibility only: discover the OS-selected default SMS app, never receive or read SMS. -->
     <queries>
         <!-- Detect only which WhatsApp edition is installed to choose the image folder shortcut. -->
@@ -17,6 +19,10 @@
         <provider android:name=".PhotoProvider" android:authorities="${applicationId}.photos" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
         </provider>
+        <activity android:name=".SmartCaptureActivity" android:exported="false" android:screenOrientation="portrait" />
+        <service android:name=".BankNotificationService" android:exported="true" android:label="CuadraYA · Avisos bancarios" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
