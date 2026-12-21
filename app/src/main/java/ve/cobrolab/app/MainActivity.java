@@ -61,13 +61,21 @@ public class MainActivity extends Activity {
     private LinearLayout duplicateWarning;
     private CheckBox historySwitch;
     private boolean duplicateReceipt=false;
+    private TextView listeningStatus, automaticStatus;
+    private Dialog captureDialog;
+    private final Handler autoHandler=new Handler(Looper.getMainLooper());
+    private int autoTicket=0;
+    private boolean automaticResult=false, autoChecking=false, referenceChecking=false;
+    private long autoDeadline;
+    private final Runnable statusPoll=new Runnable(){@Override public void run(){refreshListening();autoHandler.postDelayed(this,3000);}};
+
     private boolean quick(){return prefs.getBoolean("quick_mode",true);}
     private boolean historyEnabled(){return prefs.getBoolean("history_enabled",false);}
     private boolean canAdvanceSms(){
-        return ReceiptSearchGate.canAdvance(ocrBusy,receiptBlocked,readDecision,admittedSequence,imageSequence,currentReceipt);
+        return !referenceChecking&&ReceiptSearchGate.canAdvance(ocrBusy,receiptBlocked,readDecision,admittedSequence,imageSequence,currentReceipt);
     }
     private boolean canSearchSms(){
-        return ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,readDecision,admittedSequence,imageSequence,currentReceipt);
+        return !referenceChecking&&ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,readDecision,admittedSequence,imageSequence,currentReceipt);
     }
     private int startStep(){return quick()&&prefs.getBoolean("bank_confirmed",false)?2:1;}
     private void confirmBank(){prefs.edit().putBoolean("bank_confirmed",true).apply();}
@@ -92,6 +100,9 @@ public class MainActivity extends Activity {
         });
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(16),dp(20),dp(28));scroll.addView(root);setContentView(scroll);scroll.requestApplyInsets();
         buildBrandHeader();
+        listeningStatus=txt("",13,MUTED,true);listeningStatus.setPadding(dp(2),dp(8),dp(2),dp(4));root.addView(listeningStatus);
+        listeningStatus.setOnClickListener(v->showCaptureSettings());
+        PaymentRepository.get(this).cleanup();PaymentCleanupJob.schedule(this);
         LinearLayout c=card("Banco receptor");bankStep=c;
         c.addView(txt("El banco en el cual vas a recibir es:",15,MUTED,false));
         String[] names=Arrays.stream(BankEngine.Bank.values()).map(BankEngine.Bank::displayName).toArray(String[]::new);
@@ -118,6 +129,8 @@ public class MainActivity extends Activity {
             refreshViewerButtons();
         });
         c.addView(txt("El bloqueo de comprobantes repetidos siempre está activo. Guarda solo identificadores locales, incluso con el historial desactivado. El historial de resultados es opcional; no guarda fotos ni SMS completos.",12,MUTED,false));
+        c.addView(button(BuildConfig.AUTO_CAPTURE?"Configurar detección automática":"Detección automática / ajustes",true,()->showCaptureSettings()));
+        c.addView(button("Pagos recibidos",false,()->showReceivedPayments()));
         c.addView(button("Ver historial de comparaciones",false,()->showHistory()));
 
         LinearLayout proof=card("Comprobante del cliente");proofStep=proof;
@@ -139,6 +152,7 @@ public class MainActivity extends Activity {
         duplicateWarning.setVisibility(View.GONE);
         duplicateWarning.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_ASSERTIVE);
         proof.addView(button("Cambiar banco / ajustes",false,()->showStep(1)));
+        proof.addView(button("Pagos recibidos",false,()->showReceivedPayments()));
         Button photo=button("Escanear comprobante",true,()->capture());
         photo.setMinHeight(dp(54));
         proof.addView(photo);
@@ -175,6 +189,7 @@ public class MainActivity extends Activity {
         proof.addView(button("Historial de comparaciones",false,()->showHistory()));
         LinearLayout sms=card("Mensaje del banco");smsStep=sms;
         receiptOnSms=txt("",14,INK,true);receiptOnSms.setPadding(0,0,0,dp(9));sms.addView(receiptOnSms);
+        automaticStatus=txt("",15,BRAND,true);automaticStatus.setPadding(dp(12),dp(10),dp(12),dp(10));automaticStatus.setBackground(shape(SECONDARY,LINE));automaticStatus.setVisibility(View.GONE);sms.addView(automaticStatus);
         smsHint=txt("",14,MUTED,false);sms.addView(smsHint);
         searchButton=button("Buscar SMS por referencia",true,()->searchSms());sms.addView(searchButton);
         manualSearchButton=button("Abrir Mensajes (búsqueda manual)",false,()->manualSmsSearch());sms.addView(manualSearchButton);manualSearchButton.setVisibility(View.GONE);
@@ -189,9 +204,10 @@ public class MainActivity extends Activity {
         verdict=txt("Todavía no hay una comparación.",15,NOTICE,true);verdict.setPadding(dp(4),dp(12),dp(4),dp(3));sms.addView(verdict);
         resultRows=new LinearLayout(this);resultRows.setOrientation(LinearLayout.VERTICAL);sms.addView(resultRows);
         imageResultButton=button("Ver comprobante (imagen) y comparación",false,()->showViewer());sms.addView(imageResultButton);
+        if(BuildConfig.AUTO_CAPTURE)sms.addView(button("Reintentar detección automática",false,()->startAutomatic()));
         sms.addView(button("Volver atrás (comprobante)",false,()->showStep(2)));
-        sms.addView(button("Listo / Nueva comparación",true,()->{clear();showStep(startStep());}));
-        sms.addView(txt("CuadraYA solo compara el mensaje que tú compartes o pegas. No lee tus SMS ni notificaciones en segundo plano y no confirma fondos.",12,MUTED,false));
+        sms.addView(button("Listo / Nueva comparación",true,()->{if(autoChecking)return;clear();showStep(startStep());}));
+        sms.addView(txt(BuildConfig.AUTO_CAPTURE?"Con tu autorización, CuadraYA procesa avisos bancarios localmente. El pegado manual sigue disponible. Ninguna coincidencia acredita fondos.":"Esta versión manual solo compara el mensaje compartido o pegado y no confirma fondos.",12,MUTED,false));
         selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){
                 BankEngine.Bank b=BankEngine.Bank.values()[pos];
@@ -212,11 +228,11 @@ public class MainActivity extends Activity {
         panel.setBackground(shape(PAPER,0)); panel.setPadding(dp(23),dp(22),dp(23),dp(22));
         panel.addView(txt("Bienvenido a CuadraYA",24,BRAND,true));
         TextView intro=txt("Compara el capture con tu SMS al toque.",16,INK,true);intro.setPadding(0,dp(9),0,dp(13));panel.addView(intro);
-        panel.addView(txt("CuadraYA lee el capture de Pago Móvil con OCR y compara los datos visibles con el SMS bancario que tú copies o compartas.",15,INK,false));
+        panel.addView(txt("CuadraYA lee el capture de Pago Móvil con OCR y compara sus datos con un aviso bancario. El modo automático, si está disponible, exige tu consentimiento.",15,INK,false));
         String[] points={
             "No somos un banco ni tenemos conexión con entidades bancarias.",
             "La coincidencia no garantiza que los fondos estén acreditados en tu cuenta.",
-            "La lectura ocurre en tu teléfono. No enviamos datos a terceros. El bloqueo de comprobantes repetidos conserva identificadores locales. El historial de resultados es opcional; no se accede a notificaciones ni a la bandeja de mensajes."
+            "La lectura ocurre en tu teléfono. No enviamos datos a terceros. El bloqueo de comprobantes repetidos conserva identificadores locales. El historial de resultados es opcional. Puedes revisar y autorizar por separado la detección de avisos bancarios."
         };
         for(String point:points){TextView item=txt("•  "+point,15,INK,false);item.setPadding(0,dp(12),0,0);panel.addView(item);}
         TextView note=txt("La verificación definitiva del saldo es responsabilidad del comercio a través de su banca.",14,MUTED,false);
@@ -232,8 +248,9 @@ public class MainActivity extends Activity {
     }
     private void showStep(int step){
         // Central guard: every route, including external shares and fast mode, must pass the same checks.
+        if(autoChecking&&step!=3)return;
         if(step==3&&!canAdvanceSms())step=2;
-        if(step!=3){dismissKeyboardPaste();dismissBankNotice();}
+        if(step!=3){if(!automaticResult)autoTicket++;dismissKeyboardPaste();dismissBankNotice();}
         currentStep=step;updateSmsHint();
         bankStep.setVisibility(step==1?View.VISIBLE:View.GONE);
         proofStep.setVisibility(step==2?View.VISIBLE:View.GONE);
@@ -270,7 +287,7 @@ public class MainActivity extends Activity {
             return;
         }
         showStep(3);
-        if(currentSms!=null)compareWhenReady();
+        if(currentSms!=null)compareWhenReady();else if(CaptureSettings.enabled(this))startAutomatic();
     }
     private void searchActionState(boolean alreadySearched){
         if(searchButton==null||pasteButton==null)return;
@@ -280,6 +297,7 @@ public class MainActivity extends Activity {
         styleButton(pasteButton,alreadySearched);
     }
     @Override public void onBackPressed(){
+        if(autoChecking)return;
         if(currentStep>1){showStep(currentStep-1);return;}
         super.onBackPressed();
     }
@@ -361,6 +379,162 @@ public class MainActivity extends Activity {
         styleButton(b,primary);b.setMinHeight(dp(48));b.setPadding(dp(12),dp(9),dp(12),dp(9));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=dp(8);b.setLayoutParams(p);b.setOnClickListener(v->action.run());return b;
     }
+    @Override protected void onResume(){super.onResume();CaptureSettings.maybeRebind(this);refreshListening();autoHandler.removeCallbacks(statusPoll);autoHandler.post(statusPoll);}
+    @Override protected void onPause(){super.onPause();autoHandler.removeCallbacks(statusPoll);}
+    private void refreshListening(){
+        if(listeningStatus==null)return;
+        boolean active=CaptureSettings.active(this);
+        listeningStatus.setText(BuildConfig.AUTO_CAPTURE?(active?"● Escuchando pagos: activo":"○ Escuchando pagos: inactivo · Configurar"):"Modo manual · Ajustes");
+        listeningStatus.setTextColor(active?MATCH:MUTED);
+    }
+    private void stopAutomatic(){autoTicket++;autoChecking=false;setManualButtons(true);}
+    private void setManualButtons(boolean enabled){
+        for(Button b:new Button[]{searchButton,pasteButton,manualSearchButton,keyboardPasteButton})if(b!=null)b.setEnabled(enabled);
+    }
+    private boolean manualAllowed(){
+        if(automaticResult){Toast.makeText(this,"Este aviso ya fue conciliado. Inicia una nueva comparación.",Toast.LENGTH_SHORT).show();return false;}
+        if(autoChecking){Toast.makeText(this,"Espera a que termine la búsqueda local.",Toast.LENGTH_SHORT).show();return false;}
+        autoTicket++;
+        if(automaticStatus!=null)automaticStatus.setVisibility(View.GONE);
+        return true;
+    }
+    private void startAutomatic(){
+        if(!CaptureSettings.enabled(this)||!canAdvanceSms()||automaticResult||autoChecking||currentSms!=null)return;
+        int ticket=++autoTicket;autoDeadline=SystemClock.elapsedRealtime()+15000;
+        automaticMessage("Buscando pago recibido…",BRAND);
+        automaticAttempt(ticket,imageSequence,currentReceipt,selected);
+    }
+    private void automaticMessage(String msg,int color){
+        automaticStatus.setVisibility(View.VISIBLE);automaticStatus.setText(msg);automaticStatus.setTextColor(color);
+        automaticStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+    }
+    private void automaticAttempt(int ticket,int seq,BankEngine.Receipt receipt,BankEngine.Bank bank){
+        if(ticket!=autoTicket||seq!=imageSequence||!canAdvanceSms()||!CaptureSettings.enabled(this)||currentSms!=null||isFinishing()||isDestroyed())return;
+        autoChecking=true;setManualButtons(false);
+        PaymentRepository.get(this).match(receipt,bank,res->runOnUiThread(()->{
+            if(ticket!=autoTicket||seq!=imageSequence||isFinishing()||isDestroyed())return;
+            autoChecking=false;setManualButtons(true);
+            switch(res.status){
+                case MATCH:
+                    automaticResult=true;currentSms=res.candidate.payment();setManualButtons(false);
+                    manualSms.setText("Aviso detectado · "+bank.label+"\nMonto: Bs. "+currentSms.amount()+"\nReferencia: "+currentSms.reference+"\n"+currentSms.date+" "+currentSms.time);
+                    automaticMessage("✓ COINCIDENCIA DE AVISO: referencia exacta, monto exacto y fecha/hora dentro de la ventana configurada. Verifica los fondos en tu banco.",MATCH);
+                    showStep(3);compareWhenReady();break;
+                case ALREADY_USED:
+                    duplicateReceipt=true;receiptBlocked=true;readDecision=ReceiptReadGuard.Decision.DUPLICATE;
+                    ocrState.setText("Referencia ya utilizada. No puedes pasar al paso 3.");showStep(2);break;
+                case NOT_FOUND:
+                    if(SystemClock.elapsedRealtime()<autoDeadline){
+                        automaticMessage("No encontrado todavía. Volveremos a buscar durante unos segundos. También puedes buscar el SMS manualmente.",MUTED);
+                        autoHandler.postDelayed(()->automaticAttempt(ticket,seq,receipt,bank),3000);
+                    }else automaticMessage("NO ENCONTRADO TODAVÍA · Usa el SMS manual o vuelve a buscar.",NOTICE);
+                    break;
+                case AMOUNT_DIFFERENT:automaticMessage("! MONTO DIFERENTE · No entregues el producto sin verificar el pago en tu banco.",DUPLICATE_RED);break;
+                case TIME_DIFFERENT:automaticMessage("! FECHA/HORA FUERA DE LA VENTANA · Revisa el aviso original.",DUPLICATE_RED);break;
+                case PARTIAL_REVIEW:automaticMessage("Referencia parcial encontrada. Comprueba el aviso original; no se concilia automáticamente.",NOTICE);break;
+                case SOURCE_CONFLICT:case AMBIGUOUS:automaticMessage("! Avisos contradictorios o múltiples. Comprueba el banco.",DUPLICATE_RED);break;
+                default:automaticMessage("No se pudo conciliar automáticamente. Revisa los datos o usa el SMS manual.",NOTICE);
+            }
+        }));
+    }
+    private void openSystemSettings(String action){
+        try{startActivity(new Intent(action));}catch(Exception e){Toast.makeText(this,"Consulta los ajustes del sistema.",Toast.LENGTH_LONG).show();}
+    }
+    private void dialogPanel(Dialog dialog,LinearLayout panel){
+        ScrollView scroll=new ScrollView(this);scroll.addView(panel);dialog.setContentView(scroll);dialog.show();
+        if(dialog.getWindow()!=null){dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));dialog.getWindow().setLayout(Math.min(dp(460),getResources().getDisplayMetrics().widthPixels-dp(24)),Math.min(dp(660),getResources().getDisplayMetrics().heightPixels-dp(64)));}
+    }
+    private LinearLayout settingsPanel(String title){
+        LinearLayout p=new LinearLayout(this);p.setOrientation(LinearLayout.VERTICAL);p.setPadding(dp(18),dp(18),dp(18),dp(18));p.setBackground(shape(PAPER,LINE));p.addView(txt(title,22,BRAND,true));return p;
+    }
+    private void setupLine(LinearLayout p,String label,boolean ok){TextView t=txt((ok?"✓ ":"○ ")+label,14,ok?MATCH:DUPLICATE_RED,true);t.setPadding(0,dp(12),0,dp(4));p.addView(t);}
+    private void showCaptureSettings(){
+        if(captureDialog!=null&&captureDialog.isShowing())captureDialog.dismiss();
+        Dialog d=new Dialog(this);captureDialog=d;d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout p=settingsPanel("Detección automática");
+        if(!BuildConfig.AUTO_CAPTURE){
+            p.addView(txt("Esta compilación conserva el modo manual. La detección requiere una versión con permisos de notificaciones autorizados por Android.",14,MUTED,false));
+            p.addView(button("Probar el motor con un pago ficticio",true,()->runCaptureDemo()));
+            p.addView(button("Cerrar",false,d::dismiss));dialogPanel(d,p);return;
+        }
+        p.addView(txt("Configura una vez los avisos del banco receptor. Puedes retirar tu consentimiento cuando quieras.",14,MUTED,false));
+        boolean consent=CaptureSettings.consent(this);
+        if(!consent){
+            p.addView(txt("Consentimiento: Android concede acceso amplio a notificaciones. CuadraYA descarta las ajenas a orígenes bancarios configurados, ignora claves de seguridad y procesa únicamente avisos de recepción. Guarda datos financieros extraídos en el teléfono, sin enviar nada a servidores. No verifica el saldo ni la autenticidad del SMS.",14,INK,false));
+            p.addView(button("Acepto activar la detección local",true,()->{CaptureSettings.prefs(this).edit().putBoolean("consent",true).putLong("consent_at",System.currentTimeMillis()).apply();d.dismiss();showCaptureSettings();}));
+            p.addView(button("Ahora no",false,d::dismiss));dialogPanel(d,p);return;
+        }
+        setupLine(p,"1. Acceso a notificaciones",CaptureSettings.notificationAccess(this));
+        p.addView(button("Revisar permiso de notificaciones",false,()->openSystemSettings(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        setupLine(p,"2. Autorización del sistema",CaptureSettings.notificationAccess(this));
+        p.addView(txt("En Android 13 o posterior el sistema puede impedir este acceso según el origen de la instalación. Si aparece un bloqueo, utiliza el modo manual y una distribución autorizada.",13,MUTED,false));
+        setupLine(p,"3. Recepción directa de SMS (opcional)",CaptureSettings.smsAccess(this));
+        if(BuildConfig.SMS_CAPTURE)p.addView(button("Autorizar recepción de nuevos SMS",false,()->{
+            new AlertDialog.Builder(this).setTitle("Recepción SMS opcional").setMessage("Android entrega los nuevos SMS a la app. Solo se procesan remitentes bancarios configurados; los demás se descartan. No se lee la bandeja de entrada.").setNegativeButton("Cancelar",null).setPositiveButton("Autorizar",(x,y)->{CaptureSettings.prefs(this).edit().putBoolean("sms_consent",true).apply();requestPermissions(new String[]{"android.permission.RECEIVE_SMS"},302);}).show();
+        }));else p.addView(txt("Esta versión no solicita permiso SMS directo; usa notificaciones.",13,MUTED,false));
+        PowerManager pm=getSystemService(PowerManager.class);
+        setupLine(p,"4. Batería (opcional)",pm!=null&&pm.isIgnoringBatteryOptimizations(getPackageName()));
+        p.addView(button("Revisar ajustes de batería",false,()->openSystemSettings(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)));
+        p.addView(txt("En Xiaomi, Huawei, Samsung y Oppo/Realme revisa los ajustes de batería e inicio automático de tu modelo si el sistema suspende el servicio. No hace falta mantener la pantalla encendida.",13,MUTED,false));
+        p.addView(rule());p.addView(txt("Origen bancario · "+selected.label,16,BRAND,true));
+        EditText sender=new EditText(this);sender.setSingleLine();sender.setHint("Remitente exacto (opcional)");String value=CaptureSettings.sender(this,selected);sender.setText(value==null?"":value);p.addView(sender);
+        p.addView(button("Guardar remitente",false,()->{boolean ok=CaptureSettings.setSender(this,selected,sender.getText().toString());Toast.makeText(this,ok?"Remitente guardado": "Remitente inválido o asignado a otro banco",Toast.LENGTH_LONG).show();}));
+        String pkg=BankSources.PACKAGES.get(selected);
+        if(pkg!=null){
+            p.addView(txt("App bancaria: "+pkg,12,MUTED,false));
+            boolean trusted=CaptureSettings.trustedPush(this,selected,pkg);setupLine(p,"App bancaria aprobada",trusted);
+            p.addView(button(trusted?"Revocar app bancaria":"Autorizar app bancaria oficial",false,()->{
+                if(trusted){CaptureSettings.prefs(this).edit().remove("cert_"+selected.name()).apply();d.dismiss();showCaptureSettings();}
+                else new AlertDialog.Builder(this).setTitle("Autorizar "+selected.label).setMessage("Confirma que esta es tu aplicación bancaria oficial instalada desde Google Play. Se guardará su firma localmente.").setNegativeButton("Cancelar",null).setPositiveButton("Verificar y autorizar",(x,y)->{
+                    if(!CaptureSettings.approvePush(this,selected))Toast.makeText(this,"No se pudo verificar una instalación oficial desde Google Play.",Toast.LENGTH_LONG).show();
+                    d.dismiss();showCaptureSettings();
+                }).show();
+            }));
+        }else p.addView(txt("No hay paquete oficial verificado en el catálogo para este banco.",13,MUTED,false));
+        p.addView(rule());
+        PaymentRepository repo=PaymentRepository.get(this);
+        EditText retention=new EditText(this);retention.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);retention.setText(String.valueOf(repo.retentionDays()));p.addView(txt("Retención local (días, 1–90)",13,MUTED,true));p.addView(retention);
+        EditText window=new EditText(this);window.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);window.setText(String.valueOf(repo.window()));p.addView(txt("Ventana de conciliación (minutos, 1–120)",13,MUTED,true));p.addView(window);
+        p.addView(button("Guardar ajustes",false,()->{try{int n=Integer.parseInt(retention.getText().toString()),w=Integer.parseInt(window.getText().toString());if(n<1||n>90||w<1||w>120)throw new NumberFormatException();repo.options().edit().putInt("retention",n).putInt("window",w).apply();repo.cleanup();Toast.makeText(this,"Ajustes guardados",Toast.LENGTH_SHORT).show();}catch(NumberFormatException e){Toast.makeText(this,"Revisa los valores permitidos",Toast.LENGTH_SHORT).show();}}));
+        long last=CaptureSettings.heartbeat(this);p.addView(txt("Último aviso bancario procesable: "+(last==0?"ninguno todavía":new java.text.SimpleDateFormat("dd/MM HH:mm:ss",Locale.getDefault()).format(new Date(last))),13,MUTED,false));
+        p.addView(button("Probar con un pago ficticio",true,()->runCaptureDemo()));
+        p.addView(button("Desactivar detección",false,()->{CaptureSettings.prefs(this).edit().putBoolean("consent",false).putBoolean("sms_consent",false).remove("consent_at").apply();stopAutomatic();refreshListening();d.dismiss();}));
+        p.addView(button("Actualizar estado",false,()->{d.dismiss();showCaptureSettings();}));
+        p.addView(button("Cerrar",false,d::dismiss));dialogPanel(d,p);
+    }
+    private void runCaptureDemo(){
+        String raw=selected.label+": Pago móvil recibido por Bs. 1.234,56 el 15/01/2026 10:20 Referencia: 000000123456";
+        PaymentNotice n=PaymentNotice.fromKnownSource(selected,raw,PaymentNotice.Origin.BANK_PUSH,System.currentTimeMillis());
+        boolean ok=false;
+        if(n!=null&&n.payment!=null){
+            BankEngine.Receipt r=new BankEngine.Receipt(123456,"000000123456","2026-01-15","10:20",selected.label,null,null);
+            ok=PaymentMatcher.match(r,selected,Collections.singletonList(PaymentEntry.from(n).candidate()),false,15).status==PaymentMatcher.Status.MATCH;
+        }
+        new AlertDialog.Builder(this).setTitle(ok?"Prueba del motor correcta":"La prueba no coincidió").setMessage("Simulación aislada de extracción y conciliación con datos ficticios. No genera un pago real ni verifica la entrega de notificaciones del banco.").setPositiveButton("Cerrar",null).show();
+    }
+    private void showReceivedPayments(){
+        Dialog d=new Dialog(this);d.requestWindowFeature(Window.FEATURE_NO_TITLE);LinearLayout p=settingsPanel("Pagos recibidos");
+        p.addView(txt("Hoy · hora de Venezuela. Avisos locales, no certificación de fondos.",13,MUTED,false));
+        EditText query=new EditText(this);query.setSingleLine();query.setHint("Buscar banco o referencia");p.addView(query);
+        LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);p.addView(list);
+        list.addView(txt("Cargando…",14,MUTED,false));
+        PaymentRepository repo=PaymentRepository.get(this);
+        java.util.List<PaymentEntry> rows=new ArrayList<>();
+        Runnable render=()->{
+            list.removeAllViews();String q=BankEngine.normalized(query.getText().toString());int shown=0;
+            for(PaymentEntry row:rows){String bank=BankEngine.Bank.valueOf(row.bank).label;String ref=row.reference==null?"No consta":row.reference;
+                if(!BankEngine.normalized(bank+" "+ref+" "+row.state).contains(q))continue;shown++;
+                list.addView(rule());String amount=row.reference==null?"Sin interpretar":"Bs. "+String.format(Locale.US,"%d,%02d",row.cents/100,row.cents%100);
+                list.addView(txt(amount+" · "+bank,15,BRAND,true));list.addView(txt("Ref. "+ref+" · "+(row.time==null?"Hora no consta":row.time)+" · "+row.state,13,"conciliado".equals(row.state)?MATCH:MUTED,false));
+                if(row.review!=null)list.addView(txt(row.review,12,MUTED,false));
+            }if(shown==0)list.addView(txt("No hay avisos para mostrar.",14,MUTED,false));
+        };
+        query.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int c,int f){}public void onTextChanged(CharSequence s,int a,int b,int c){render.run();}public void afterTextChanged(android.text.Editable e){}});
+        p.addView(button("Borrar avisos sin interpretar",false,()->repo.deleteUnknown(()->runOnUiThread(()->{d.dismiss();showReceivedPayments();}))));
+        p.addView(button("Borrar lista local",false,()->new AlertDialog.Builder(this).setTitle("Borrar datos de pagos").setMessage("Se borrará la lista local. Los identificadores de referencias ya utilizadas seguirán bloqueados.").setNegativeButton("Cancelar",null).setPositiveButton("Borrar",(x,y)->repo.deleteAll(()->runOnUiThread(()->{d.dismiss();showReceivedPayments();}))).show()));
+        p.addView(button("Cerrar",true,d::dismiss));dialogPanel(d,p);
+        repo.today(result->runOnUiThread(()->{if(!d.isShowing())return;if(result==null){list.removeAllViews();list.addView(txt("No se pudo abrir la lista local.",14,DUPLICATE_RED,true));return;}rows.addAll(result);render.run();}));
+    }
     private void updateProfile(){
         bankNote.setText("Banco donde recibes tus pagos. Se guarda automáticamente.");if(activeBank!=null)activeBank.setText("Banco receptor: "+selected.label);
         updateSmsHint();
@@ -433,6 +607,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
         super.onRequestPermissionsResult(code,permissions,results);
+        if(code==302){refreshListening();if(captureDialog!=null&&captureDialog.isShowing()){captureDialog.dismiss();showCaptureSettings();}return;}
         if(code==29){
             if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)openCamera(false);
             else ocrState.setText("Sin permiso de cámara. Importa una imagen desde la galería o comparte el comprobante.");
@@ -533,6 +708,7 @@ public class MainActivity extends Activity {
         else readDecision=ReceiptReadGuard.Decision.STORAGE_ERROR;
         duplicateReceipt=readDecision==ReceiptReadGuard.Decision.DUPLICATE;
         if(readDecision==ReceiptReadGuard.Decision.NEW_READ)admittedSequence=request;
+        referenceChecking=readDecision==ReceiptReadGuard.Decision.NEW_READ;
         fillReceipt(r);
         if(duplicateReceipt){
             pendingAutoCompare=false;clearSelectedSms();
@@ -552,6 +728,21 @@ public class MainActivity extends Activity {
             if(readDecision==ReceiptReadGuard.Decision.INCOMPLETE&&request==cameraImageSequence)showRetake(r);
             return;
         }
+        ocrState.setText("Comprobando referencias ya utilizadas…");
+        BankEngine.Bank receiptBank=ReceiptHistoryKey.receivingBank(receiving,r);
+        PaymentRepository.get(this).checkUsed(receiptBank,r.reference,used->runOnUiThread(()->{
+            if(!readingCurrent(request,receiving))return;
+            referenceChecking=false;
+            if(used==null||used){
+                receiptBlocked=true;duplicateReceipt=Boolean.TRUE.equals(used);
+                readDecision=duplicateReceipt?ReceiptReadGuard.Decision.DUPLICATE:ReceiptReadGuard.Decision.STORAGE_ERROR;
+                ocrState.setText(duplicateReceipt?"Referencia ya utilizada. No puedes pasar al paso 3.":"No fue posible verificar la referencia local. Operación bloqueada.");
+                refreshViewerButtons();showStep(2);return;
+            }
+            finishAdmittedReceipt(request,r,retried,conflict);
+        }));
+    }
+    private void finishAdmittedReceipt(int request,BankEngine.Receipt r,boolean retried,boolean conflict){
         String message="Comprobante nuevo registrado. Consulta los datos y pulsa Continuar (SMS banco).";
         if(retried)message="Lecturas automáticas de la foto. "+message;
         if(conflict)message="Lecturas diferentes: los campos dudosos quedan sin identificar. "+message;
@@ -561,7 +752,8 @@ public class MainActivity extends Activity {
         if(pendingAutoCompare){pendingAutoCompare=false;if(currentStep==3)compareWhenReady();}
         if(currentStep==2&&PhotoReview.prompt(request==cameraImageSequence,r)){showRetake(r);return;}
         // Preserve the visible extraction in assisted mode. Quick mode shows a read-only summary on the next step.
-        if(currentStep==2&&quick()&&prefs.getBoolean("bank_confirmed",false)&&r.basic()&&!conflict&&canAdvanceSms()){showStep(3);}
+        if(currentStep==2&&r.basic()&&!conflict&&canAdvanceSms()&&CaptureSettings.enabled(this)){showStep(3);startAutomatic();}
+        else if(currentStep==2&&quick()&&prefs.getBoolean("bank_confirmed",false)&&r.basic()&&!conflict&&canAdvanceSms()){showStep(3);}
 
     }
     private void imageFailed(int request,BankEngine.Bank receiving){
@@ -620,6 +812,7 @@ public class MainActivity extends Activity {
         else finishReceipt(request,receiving,merged.receipt,pass>0,merged.conflict);
     }
     private void readImage(Uri uri,File temporary){
+        if(autoChecking){if(temporary!=null)temporary.delete();Toast.makeText(this,"Espera a que termine la búsqueda local.",Toast.LENGTH_SHORT).show();return;}
         dismissPhotoReview();dismissWhatsAppChoice();
         final int request=++imageSequence;
         clipboardStartedAt=System.currentTimeMillis();
@@ -660,7 +853,7 @@ public class MainActivity extends Activity {
             }).addOnFailureListener(err->imageFailed(request,receiving));
         }catch(Exception|OutOfMemoryError e){imageFailed(request,receiving);}
     }
-    private void clearReceiptFields(){currentReceipt=null;duplicateReceipt=false;readDecision=ReceiptReadGuard.Decision.INCOMPLETE;admittedSequence=-1;if(amount!=null)for(TextView f:new TextView[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("No consta");updateSmsHint();refreshViewerButtons();}
+    private void clearReceiptFields(){referenceChecking=false;currentReceipt=null;duplicateReceipt=false;readDecision=ReceiptReadGuard.Decision.INCOMPLETE;admittedSequence=-1;if(amount!=null)for(TextView f:new TextView[]{amount,reference,date,proofTime,receiverBank,originBank,payerPhone})f.setText("No consta");updateSmsHint();refreshViewerButtons();}
     private void fillReceipt(BankEngine.Receipt r){
         currentReceipt=r;
         amount.setText(r.cents>0?r.amount():"No consta");
@@ -669,6 +862,7 @@ public class MainActivity extends Activity {
         updateSmsHint();refreshViewerButtons();
     }
     private void clearSelectedSms(){
+        stopAutomatic();automaticResult=false;if(automaticStatus!=null)automaticStatus.setVisibility(View.GONE);
         clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();
         if(keyboardPasteButton!=null)keyboardPasteButton.setVisibility(View.GONE);
         currentSms=null;
@@ -676,6 +870,7 @@ public class MainActivity extends Activity {
         invalidateComparison();
     }
     private void clear(){
+        if(autoChecking)return;
         dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();searchActionState(false);cameraImageSequence=-1;
         imageSequence++;clipboardStartedAt=System.currentTimeMillis();ocrBusy=false;receiptBlocked=false;pendingAutoCompare=false;
         clearReceiptFields();clearSelectedSms();
@@ -696,6 +891,7 @@ public class MainActivity extends Activity {
     }
     private static final String GOOGLE_SEARCH="com.google.android.gms.actions.SEARCH_ACTION";
     private void searchSms(){
+        if(!manualAllowed())return;
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!canSearchSms()){
             smsState.setText("Falta un comprobante con referencia legible.");return;
@@ -748,6 +944,7 @@ public class MainActivity extends Activity {
         }catch(SecurityException ignored){}
     }
     private void manualSmsSearch(){
+        if(!manualAllowed())return;
         
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!canSearchSms())return;
@@ -767,6 +964,7 @@ public class MainActivity extends Activity {
         keyboardPasteButton.setVisibility(View.VISIBLE);
     }
     private void pasteSelectedSms(){
+        if(!manualAllowed())return;
         
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!canSearchSms()){
@@ -810,6 +1008,7 @@ public class MainActivity extends Activity {
         if(keyboardPasteDialog!=null){Dialog d=keyboardPasteDialog;keyboardPasteDialog=null;d.dismiss();}
     }
     private void showKeyboardPaste(){
+        if(!manualAllowed())return;
         
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!canSearchSms())return;
@@ -966,6 +1165,7 @@ public class MainActivity extends Activity {
         return "No pudimos identificar un único aviso de pago recibido con banco, monto, referencia, fecha y hora claros. Copia el SMS correcto o verifica el movimiento en tu banca.";
     }
     private void importSelectedSms(CharSequence chosen){
+        if(!manualAllowed())return;
         // A shared text Intent cannot bypass the receipt/history gate, including while OCR is running.
         if(!canAdvanceSms()){
             showStep(2);
@@ -993,7 +1193,7 @@ public class MainActivity extends Activity {
     }
     private BankEngine.Payment analyze(){
         if(currentSms==null){smsState.setText("No hay un SMS reconocido.");return null;}
-        smsState.setText("Aviso de pago reconocido por su contenido. El texto se conserva sin cambios; no se autentica el remitente.");
+        smsState.setText(automaticResult?"Aviso detectado localmente desde un origen configurado. No acredita fondos.":"Aviso de pago reconocido por su contenido. El texto se conserva sin cambios; no se autentica el remitente.");
         return currentSms;
     }
     private String present(String value,boolean maskPhone){
@@ -1012,6 +1212,7 @@ public class MainActivity extends Activity {
         comparisonSnapshot=comparison;comparedReceipt=receipt;
         ResultSummary summary=ResultSummary.from(comparison);
         if(historyEnabled())history.record(selected,receipt,summary);
+        if(!automaticResult&&comparison.basicMatches()&&!comparison.different())PaymentRepository.get(this).manualCompared(sms);
         resultRows.addView(new ResultCard(this,summary),new LinearLayout.LayoutParams(-1,-2));
         verdict.setVisibility(View.GONE);
         refreshViewerButtons();
@@ -1099,5 +1300,5 @@ public class MainActivity extends Activity {
         dialog.show();Window window=dialog.getWindow();
         if(window!=null){window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(BG));window.setLayout(-1,-1);}
     }
-    @Override public void onDestroy(){dismissKeyboardPaste();dismissBankNotice();if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();if(receiptLedger!=null)receiptLedger.close();}
+    @Override public void onDestroy(){autoHandler.removeCallbacksAndMessages(null);if(captureDialog!=null)captureDialog.dismiss();dismissKeyboardPaste();dismissBankNotice();if(welcomeDialog!=null)welcomeDialog.dismiss();dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();super.onDestroy();if(isFinishing()&&pendingPhoto!=null)pendingPhoto.delete();photoWorker.shutdown();if(recognizer!=null)recognizer.close();if(receiptLedger!=null)receiptLedger.close();}
 }

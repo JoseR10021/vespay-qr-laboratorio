@@ -1,0 +1,27 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.RECEIVE_SMS"/>
+    <queries>
+        <package android:name="com.bancodevenezuela.bdvdigital"/>
+        <package android:name="com.banesco.samfbancamovilunificada"/>
+        <package android:name="com.mercantilbanco.mercantilmovil"/>
+        <package android:name="com.totaltexto.bancamovil"/>
+        <package android:name="com.bancamiga"/>
+        <package android:name="bnc.bncnet.mobile2"/>
+        <package android:name="com.tesoro.tmovil"/>
+        <package android:name="com.bcodigital.bcoapp"/>
+        <package android:name="com.asociadosgerenciales.banpluspay"/>
+        <package android:name="bancaribe.miconexion"/>
+    </queries>
+    <application>
+        <service android:name=".BankNoticeListener" android:label="CuadraYA · Avisos bancarios" android:exported="true" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <receiver android:name=".CaptureBootReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
+        </receiver>
+        <receiver android:name=".BankSmsReceiver" android:exported="true" android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter><action android:name="android.provider.Telephony.SMS_RECEIVED"/></intent-filter>
+        </receiver>
+    </application>
+</manifest>

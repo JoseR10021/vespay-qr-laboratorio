@@ -13,7 +13,37 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    buildTypes { debug { minifyEnabled false } }
+    buildFeatures { buildConfig true }
+    flavorDimensions 'capture'
+    productFlavors {
+        manual {
+            dimension 'capture'
+            buildConfigField 'boolean', 'AUTO_CAPTURE', 'false'
+            buildConfigField 'boolean', 'SMS_CAPTURE', 'false'
+        }
+        automatic {
+            dimension 'capture'
+            buildConfigField 'boolean', 'AUTO_CAPTURE', 'true'
+            buildConfigField 'boolean', 'SMS_CAPTURE', 'false'
+        }
+        smsReview {
+            dimension 'capture'
+            buildConfigField 'boolean', 'AUTO_CAPTURE', 'true'
+            buildConfigField 'boolean', 'SMS_CAPTURE', 'true'
+        }
+    }
+    sourceSets {
+        automatic.java.srcDir 'src/listener/java'
+        smsReview.java.srcDir 'src/listener/java'
+    }
+    buildTypes {
+        debug { minifyEnabled false }
+        release {
+            debuggable false
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
 }
 dependencies {
     implementation 'androidx.core:core:1.13.1'

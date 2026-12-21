@@ -19,6 +19,7 @@ final class PaymentRepository {
     int retentionDays(){return Math.max(1,Math.min(90,options.getInt("retention",30)));}
     int window(){return Math.max(1,Math.min(120,options.getInt("window",15)));}
     void cleanup(){worker.execute(()->{try{prune();}catch(RuntimeException ignored){}});}
+    void pruneNow(){prune();}
     private void prune(){db.payments().cleanup(System.currentTimeMillis()-retentionDays()*86400000L);}
     boolean accept(PaymentNotice notice){
         if(notice==null)return false;
@@ -34,6 +35,9 @@ final class PaymentRepository {
         });}catch(RuntimeException error){return false;}
     }
     void ingest(PaymentNotice notice){worker.execute(()->accept(notice));}
+    void checkUsed(BankEngine.Bank bank,String reference,Consumer<Boolean> callback){
+        worker.execute(()->{Boolean used=null;try{used=db.payments().used(PaymentNotice.usedKey(bank,reference))>0;}catch(RuntimeException ignored){}callback.accept(used);});
+    }
     void match(BankEngine.Receipt r,BankEngine.Bank bank,Consumer<PaymentMatcher.Result> callback){worker.execute(()->{
         PaymentMatcher.Result result;
         try{result=db.runInTransaction(()->{

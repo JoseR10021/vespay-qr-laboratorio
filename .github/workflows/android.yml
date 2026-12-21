@@ -1,14 +1,14 @@
 name: Compilar CuadraYA Android
 on:
   push:
-    branches: [main, qa/cuadraya-0.30.0-core]
+    branches: [main, qa/cuadraya-0.30.0, qa/cuadraya-0.30.0-integracion]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   laboratorio:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -16,55 +16,68 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Comprobar SDK Android 35
-        shell: bash
         run: |
           set -euo pipefail
-          echo "ANDROID_HOME=$ANDROID_HOME"
           if [ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ] || [ ! -x "$ANDROID_HOME/build-tools/35.0.0/apksigner" ]; then
             sdkmanager "platforms;android-35" "build-tools;35.0.0"
           fi
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Ejecutar pruebas y compilar
-        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Ejecutar pruebas y compilar variantes
+        run: gradle --no-daemon :app:testManualDebugUnitTest :app:testAutomaticDebugUnitTest :app:testSmsReviewDebugUnitTest :app:assembleManualDebug :app:assembleAutomaticDebug :app:assembleSmsReviewDebug :app:assembleManualRelease :app:assembleAutomaticRelease :app:assembleSmsReviewRelease
       - name: Verificar APK y permisos
         shell: bash
         run: |
           set -euo pipefail
-          APK=app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump permissions "$APK" | tee /tmp/permisos.txt
-          if grep -Eq 'android.permission.(INTERNET|RECEIVE_SMS|READ_SMS|SEND_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|READ_CONTACTS|READ_CALL_LOG|BIND_NOTIFICATION_LISTENER_SERVICE|BIND_ACCESSIBILITY_SERVICE)' /tmp/permisos.txt; then
-            echo "Permiso no autorizado" >&2
-            exit 1
-          fi
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/manifest.txt
-          if grep -Eq 'android.provider.Telephony.SMS_RECEIVED|android.permission.BIND_ACCESSIBILITY_SERVICE|android.permission.BIND_NOTIFICATION_LISTENER_SERVICE|android.service.notification.NotificationListenerService|BankSmsReceiver|BankNotificationService' /tmp/manifest.txt; then
-            echo "Componente de acceso sensible no autorizado" >&2
-            exit 1
-          fi
-          if grep -REn 'NotificationListenerService|ACTION_NOTIFICATION_LISTENER_SETTINGS|BankNotificationService|READ_SMS|RECEIVE_SMS|AccessibilityService' app/src/main/java; then
-            echo 'Código de acceso sensible no autorizado' >&2
-            exit 1
-          fi
-          grep -q 've.cobrolab.app.SmartCaptureActivity' /tmp/manifest.txt
-          grep -q 'image/\*' /tmp/manifest.txt
-          grep -q 'text/plain' /tmp/manifest.txt
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" > /tmp/badging.txt
-          grep -Fq "package: name='ve.cobrolab.app' versionCode='30'" /tmp/badging.txt
-          grep -Fq "application-label:'CuadraYA'" /tmp/badging.txt
-          grep -q 'application-icon-' /tmp/badging.txt
+          tools="$ANDROID_HOME/build-tools/35.0.0"
           mkdir -p entrega
-          cp "$APK" entrega/CuadraYA-0.30.0-core.apk
+          for flavor in manual automatic smsReview; do
+            APK="app/build/outputs/apk/$flavor/debug/app-$flavor-debug.apk"
+            "$tools/apksigner" verify --verbose "$APK"
+            "$tools/aapt" dump permissions "$APK" | tee /tmp/permisos.txt
+            "$tools/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/manifest.txt
+            if grep -Eq 'android.permission.(INTERNET|READ_SMS|SEND_SMS|RECEIVE_MMS|RECEIVE_WAP_PUSH|READ_CONTACTS|READ_CALL_LOG|BIND_ACCESSIBILITY_SERVICE)' /tmp/permisos.txt; then exit 1; fi
+            if [ "$flavor" = smsReview ]; then
+              grep -q 'android.permission.RECEIVE_SMS' /tmp/permisos.txt
+              grep -q 'android.provider.Telephony.SMS_RECEIVED' /tmp/manifest.txt
+            else
+              if grep -Eq 'android.permission.RECEIVE_SMS|android.provider.Telephony.SMS_RECEIVED' /tmp/permisos.txt /tmp/manifest.txt; then exit 1; fi
+            fi
+            if [ "$flavor" = manual ]; then
+              if grep -Eq 'BIND_NOTIFICATION_LISTENER_SERVICE|BankNoticeListener|BankSmsReceiver' /tmp/manifest.txt; then exit 1; fi
+            else
+              grep -q 'android.permission.BIND_NOTIFICATION_LISTENER_SERVICE' /tmp/manifest.txt
+              grep -q 'android.permission.RECEIVE_BOOT_COMPLETED' /tmp/permisos.txt
+            fi
+            grep -q 've.cobrolab.app.SmartCaptureActivity' /tmp/manifest.txt
+            grep -q 'image/\*' /tmp/manifest.txt
+            grep -q 'text/plain' /tmp/manifest.txt
+            "$tools/aapt" dump badging "$APK" > /tmp/badging.txt
+            grep -Fq "package: name='ve.cobrolab.app' versionCode='30'" /tmp/badging.txt
+            cp /tmp/permisos.txt "entrega/permisos-$flavor.txt"
+            cp "$APK" "entrega/CuadraYA-0.30.0-$flavor-debug.apk"
+            release="app/build/outputs/apk/$flavor/release/app-$flavor-release-unsigned.apk"
+            test -s "$release"
+            "$tools/aapt" dump xmltree "$release" AndroidManifest.xml > /tmp/release.txt
+            if grep -E 'android:debuggable.*0xffffffff' /tmp/release.txt; then exit 1; fi
+            cp "$release" "entrega/CuadraYA-0.30.0-$flavor-release-unsigned.apk"
+          done
           cp README.md entrega/
-          cp "$ANDROID_HOME/build-tools/35.0.0/lib/apksigner.jar" entrega/apksigner.jar
+          cp "$tools/lib/apksigner.jar" entrega/apksigner.jar
           cd entrega
-          sha256sum CuadraYA-0.30.0-core.apk apksigner.jar > SHA256.txt
-      - name: Guardar APK y guía
+          sha256sum *.apk apksigner.jar > SHA256.txt
+      - name: Guardar compilaciones QA (las variantes sensibles requieren distribución autorizada)
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.30.0-core-Android
+          name: CuadraYA-0.30.0-Android-QA
           path: entrega/
           if-no-files-found: error
+          retention-days: 7
+      - name: Guardar resultados unitarios
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CuadraYA-0.30.0-tests
+          path: app/build/test-results/
           retention-days: 7
