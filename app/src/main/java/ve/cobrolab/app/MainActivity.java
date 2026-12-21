@@ -54,24 +54,19 @@ public class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService photoWorker=java.util.concurrent.Executors.newSingleThreadExecutor();
     private android.content.SharedPreferences prefs;
     private ComparisonHistory history;
-    private TextView activeBank, receiptOnSms, assistStatus;
-    private Button assistButton;private CheckBox historySwitch;
-    private boolean fromNotification=false, duplicateReceipt=false, autoSuspended=false;
-    private final Handler assistHandler=new Handler(Looper.getMainLooper());
-    private final Runnable assistTick=new Runnable(){@Override public void run(){tryNotificationMatch();assistHandler.postDelayed(this,1000);}};
+    private TextView activeBank, receiptOnSms;
+    private CheckBox historySwitch;
+    private boolean duplicateReceipt=false;
     private boolean quick(){return prefs.getBoolean("quick_mode",true);}
     private boolean historyEnabled(){return prefs.getBoolean("history_enabled",false);}
     private int startStep(){return quick()&&prefs.getBoolean("bank_confirmed",false)?2:1;}
     private void confirmBank(){prefs.edit().putBoolean("bank_confirmed",true).apply();}
-    @Override protected void onResume(){super.onResume();if(prefs!=null&&assistStatus!=null){
-        updateAssistStatus();assistHandler.removeCallbacks(assistTick);assistHandler.post(assistTick);}}
-    @Override protected void onPause(){assistHandler.removeCallbacks(assistTick);super.onPause();}
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);prefs=getSharedPreferences("perfil",MODE_PRIVATE);history=new ComparisonHistory(this);
         try{selected=BankEngine.Bank.valueOf(prefs.getString("bank","BDV"));}catch(Exception ex){selected=BankEngine.Bank.BDV;}
         // Migrate old configuration: only the merchant's receiving bank is kept.
-        SharedPreferences.Editor migration=prefs.edit().putString("bank",selected.name());
+        SharedPreferences.Editor migration=prefs.edit().putString("bank",selected.name()).remove("notification_assist");
         for(String key:prefs.getAll().keySet())if(key.startsWith("senders_"))migration.remove(key);
         migration.apply();
         recognizer=TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
@@ -112,8 +107,6 @@ public class MainActivity extends Activity {
         });
         c.addView(txt("El historial conserva banco, fecha, monto, últimas 4 cifras de referencia y resultado. No guarda fotos ni SMS completos.",12,MUTED,false));
         c.addView(button("Ver historial de comparaciones",false,()->showHistory()));
-        assistStatus=txt("",13,MUTED,false);c.addView(assistStatus);
-        assistButton=button("Configurar detección de notificaciones",false,()->configureAssist());c.addView(assistButton);
 
         LinearLayout proof=card("Comprobante del cliente");proofStep=proof;
         activeBank=txt("",14,BRAND,true);proof.addView(activeBank);
@@ -170,15 +163,15 @@ public class MainActivity extends Activity {
         imageResultButton=button("Ver comprobante (imagen) y comparación",false,()->showViewer());sms.addView(imageResultButton);
         sms.addView(button("Volver atrás (comprobante)",false,()->showStep(2)));
         sms.addView(button("Listo / Nueva comparación",true,()->{clear();showStep(startStep());}));
-        sms.addView(txt("CuadraYA no accede a tu bandeja SMS. La detección opcional lee avisos compatibles de Mensajes; no confirma fondos.",12,MUTED,false));
+        sms.addView(txt("CuadraYA solo compara el mensaje que tú compartes o pegas. No lee tus SMS ni notificaciones en segundo plano y no confirma fondos.",12,MUTED,false));
         selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){
                 BankEngine.Bank b=BankEngine.Bank.values()[pos];
-                if(b!=selected){selected=b;prefs.edit().putString("bank",b.name()).putBoolean("bank_confirmed",false).apply();QuickMatch.SESSION.clear();clear();updateProfile();updateAssistStatus();}
+                if(b!=selected){selected=b;prefs.edit().putString("bank",b.name()).putBoolean("bank_confirmed",false).apply();clear();updateProfile();}
             }
             @Override public void onNothingSelected(AdapterView<?> p){}
         });
-        updateProfile();updateAssistStatus();searchActionState(false);refreshViewerButtons();showStep(startStep());welcomeOrReceive(getIntent());
+        updateProfile();searchActionState(false);refreshViewerButtons();showStep(startStep());welcomeOrReceive(getIntent());
     }
     private Dialog welcomeDialog;
     private void welcomeOrReceive(Intent intent){
@@ -195,7 +188,7 @@ public class MainActivity extends Activity {
         String[] points={
             "No somos un banco ni tenemos conexión con entidades bancarias.",
             "La coincidencia no garantiza que los fondos estén acreditados en tu cuenta.",
-            "La lectura ocurre en tu teléfono. No enviamos datos a terceros. El historial y la detección de notificaciones son opcionales."
+            "La lectura ocurre en tu teléfono. No enviamos datos a terceros. El historial es opcional; no se accede a notificaciones ni a la bandeja de mensajes."
         };
         for(String point:points){TextView item=txt("•  "+point,15,INK,false);item.setPadding(0,dp(12),0,0);panel.addView(item);}
         TextView note=txt("La verificación definitiva del saldo es responsabilidad del comercio a través de su banca.",14,MUTED,false);
@@ -238,7 +231,7 @@ public class MainActivity extends Activity {
             ocrState.setText("Falta una referencia legible. Captura o importa nuevamente el comprobante.");return;
         }
         showStep(3);
-        if(currentSms!=null)compareWhenReady();else tryNotificationMatch();
+        if(currentSms!=null)compareWhenReady();
     }
     private void searchActionState(boolean alreadySearched){
         if(searchButton==null||pasteButton==null)return;
@@ -509,7 +502,7 @@ public class MainActivity extends Activity {
         if(pendingAutoCompare){pendingAutoCompare=false;if(currentStep==3)compareWhenReady();}
         if(currentStep==2&&PhotoReview.prompt(request==cameraImageSequence,r)){showRetake(r);return;}
         // Preserve the visible extraction in assisted mode. Quick mode shows a read-only summary on the next step.
-        if(currentStep==2&&quick()&&prefs.getBoolean("bank_confirmed",false)&&r.basic()&&!conflict){showStep(3);tryNotificationMatch();}
+        if(currentStep==2&&quick()&&prefs.getBoolean("bank_confirmed",false)&&r.basic()&&!conflict){showStep(3);}
 
     }
     private void imageFailed(int request,BankEngine.Bank receiving){
@@ -575,7 +568,7 @@ public class MainActivity extends Activity {
         final BankEngine.Bank receiving=imageBank==null?selected:imageBank;
         // New transaction: do not reuse old SMS or fields.
         clearReceiptFields();clearSelectedSms();smsState.setText("Sin SMS para comparar. Busca el mensaje del banco y pega el texto.");
-        pendingAutoCompare=false;receiptBlocked=false;ocrBusy=true;autoSuspended=false;
+        pendingAutoCompare=false;receiptBlocked=false;ocrBusy=true;
         searchActionState(false);forgetPreview();invalidateComparison();showStep(2);
         verdict.setText("Leyendo el capture…");ocrState.setText("Reconociendo texto en el dispositivo…");
         try{
@@ -619,13 +612,13 @@ public class MainActivity extends Activity {
     private void clearSelectedSms(){
         clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();
         if(keyboardPasteButton!=null)keyboardPasteButton.setVisibility(View.GONE);
-        currentSms=null;fromNotification=false;
+        currentSms=null;
         if(manualSms!=null)manualSms.setText("");
         invalidateComparison();
     }
     private void clear(){
         dismissPhotoReview();dismissWhatsAppChoice();forgetPreview();searchActionState(false);cameraImageSequence=-1;
-        imageSequence++;clipboardStartedAt=System.currentTimeMillis();ocrBusy=false;receiptBlocked=false;pendingAutoCompare=false;autoSuspended=false;
+        imageSequence++;clipboardStartedAt=System.currentTimeMillis();ocrBusy=false;receiptBlocked=false;pendingAutoCompare=false;
         clearReceiptFields();clearSelectedSms();
         ocrState.setText("Selecciona o fotografía el capture del pago.");
         smsState.setText("Sin SMS para comparar. Busca el mensaje del banco y pega el texto.");verdict.setText("Todavía no hay una comparación.");
@@ -640,7 +633,7 @@ public class MainActivity extends Activity {
         }
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         smsHint.setText(ref==null?"Primero toma, importa o comparte una fotografía para obtener la referencia.":
-            "Referencia: "+ref+"\nBanco receptor: "+selected.label+"\nSelecciona el SMS recibido. Cópialo y pégalo aquí, o compártelo con CuadraYA. La comparación es automática. Nunca copies códigos de seguridad.");
+            "Referencia: "+ref+"\nBanco receptor: "+selected.label+"\nMantén pulsado el SMS recibido. Si Mensajes ofrece Compartir, elige CuadraYA para comparar directamente. Si no, copia el mensaje y vuelve para pegarlo. Nunca copies códigos de seguridad.");
     }
     private static final String GOOGLE_SEARCH="com.google.android.gms.actions.SEARCH_ACTION";
     private void searchSms(){
@@ -648,7 +641,7 @@ public class MainActivity extends Activity {
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
             smsState.setText("Falta un comprobante con referencia legible.");return;
         }
-        autoSuspended=true;searchActionState(true);manualSearchButton.setVisibility(View.GONE);
+        searchActionState(true);manualSearchButton.setVisibility(View.GONE);
         clipboardStartedAt=System.currentTimeMillis();
         copySearchReference(ref);
         clearSelectedSms();pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
@@ -658,7 +651,7 @@ public class MainActivity extends Activity {
         String first=GOOGLE_SEARCH.equals(lastSearchAction)?Intent.ACTION_SEARCH:GOOGLE_SEARCH;
         String second=GOOGLE_SEARCH.equals(first)?Intent.ACTION_SEARCH:GOOGLE_SEARCH;
         if(pkg!=null&&(launchMessagingSearch(pkg,first,ref)||launchMessagingSearch(pkg,second,ref))){
-            smsState.setText("Referencia enviada a Mensajes. Copia el SMS completo encontrado y regresa para pegarlo.");
+            smsState.setText("Referencia enviada a Mensajes. Comparte el SMS completo con CuadraYA o cópialo y vuelve para pegarlo.");
             return;
         }
         smsState.setText("La aplicación de Mensajes instalada no ofrece una búsqueda directa compatible. Puedes usar la opción manual si lo necesitas.");
@@ -696,7 +689,7 @@ public class MainActivity extends Activity {
         }catch(SecurityException ignored){}
     }
     private void manualSmsSearch(){
-        autoSuspended=true;
+        
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
         clipboardStartedAt=System.currentTimeMillis();
@@ -715,7 +708,7 @@ public class MainActivity extends Activity {
         keyboardPasteButton.setVisibility(View.VISIBLE);
     }
     private void pasteSelectedSms(){
-        autoSuspended=true;
+        
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
             rejectImport("Primero necesitas un comprobante con la referencia legible.");return;
@@ -758,7 +751,7 @@ public class MainActivity extends Activity {
         if(keyboardPasteDialog!=null){Dialog d=keyboardPasteDialog;keyboardPasteDialog=null;d.dismiss();}
     }
     private void showKeyboardPaste(){
-        autoSuspended=true;
+        
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
         dismissKeyboardPaste();
@@ -907,7 +900,7 @@ public class MainActivity extends Activity {
         if(window!=null)window.setLayout(Math.min(dp(420),Math.max(dp(240),getResources().getDisplayMetrics().widthPixels-dp(40))),-2);
     }
     private void importSelectedSms(CharSequence chosen){
-        autoSuspended=true;
+        
         clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();keyboardPasteButton.setVisibility(View.GONE);
         showStep(3);
         if(chosen==null||chosen.length()==0||chosen.length()>800){
@@ -921,7 +914,7 @@ public class MainActivity extends Activity {
             rejectImport("No pudimos interpretar un aviso de pago recibido de este banco. Revisa que copiaste el SMS correcto. Si el formato no es compatible, verifica los movimientos en tu banca.");return;
         }
         if(currentReceipt==null&&!ocrBusy){rejectImport("Primero importa el comprobante y después comparte este SMS. CuadraYA no reutiliza un mensaje de otra operación.");return;}
-        invalidateComparison();fromNotification=false;currentSms=parsed;manualSms.setText(value);
+        invalidateComparison();currentSms=parsed;manualSms.setText(value);
         searchActionState(true);manualSearchButton.setVisibility(View.GONE);analyze();compareWhenReady();
     }
     private void compareWhenReady(){
@@ -931,7 +924,7 @@ public class MainActivity extends Activity {
     }
     private BankEngine.Payment analyze(){
         if(currentSms==null){smsState.setText("No hay un SMS reconocido.");return null;}
-        smsState.setText(fromNotification?"Datos reconocidos en una notificación de Mensajes. El remitente y los fondos no están verificados.":"Texto del SMS reconocido. Se conserva tal como fue copiado.");
+        smsState.setText("Texto del SMS reconocido. Se conserva tal como fue compartido o copiado.");
         return currentSms;
     }
     private String present(String value,boolean maskPhone){
@@ -966,38 +959,6 @@ public class MainActivity extends Activity {
             pageScroll.offsetDescendantRectToMyCoords(resultRows,area);
             pageScroll.smoothScrollTo(0,Math.max(0,area.top-dp(8)));
         });
-    }
-    private void updateAssistStatus(){
-        if(assistStatus==null)return;
-        boolean enabled=prefs.getBoolean(BankNotificationService.ENABLED,false),granted=BankNotificationService.hasAccess(this);
-        if(!granted)QuickMatch.SESSION.clear();
-        assistStatus.setText(enabled&&granted&&(selected!=BankEngine.Bank.BDV&&selected!=BankEngine.Bank.BANESCO&&selected!=BankEngine.Bank.MERCANTIL)?"Este banco necesita compartir o pegar el SMS. La detección automática aún no está homologada.":enabled&&granted?"Detección automática activa (avisos compatibles, últimos 15 minutos).":enabled?"Detección pendiente: falta autorizar el acceso en Android.":"Detección automática desactivada.");
-        assistButton.setText(enabled?"Administrar detección automática":"Activar detección automática");
-    }
-    private void configureAssist(){
-        if(prefs.getBoolean(BankNotificationService.ENABLED,false)){
-            new AlertDialog.Builder(this).setTitle("Detección automática").setMessage("Puedes desactivarla y borrar los avisos temporales. También puedes retirar el acceso en los ajustes de Android.")
-                .setPositiveButton("Desactivar",(d,w)->{prefs.edit().putBoolean(BankNotificationService.ENABLED,false).apply();QuickMatch.SESSION.clear();updateAssistStatus();})
-                .setNeutralButton("Ajustes de Android",(d,w)->openNotificationSettings())
-                .setNegativeButton("Cerrar",null).show();return;
-        }
-        new AlertDialog.Builder(this).setTitle("Avisos bancarios automáticos")
-            .setMessage("Android concede acceso a las notificaciones del dispositivo, incluso cuando CuadraYA está cerrada. CuadraYA solo procesa avisos nuevos de tu aplicación de SMS predeterminada si el remitente y el formato coinciden con el banco receptor (BDV, Banesco o Mercantil). Ignora los demás avisos, no lee la bandeja SMS ni conserva códigos de seguridad. Guarda únicamente los datos reconocidos en memoria durante hasta 15 minutos, sin enviar nada a Internet. Puedes desactivarlo en cualquier momento. La coincidencia no garantiza el abono.")
-            .setNegativeButton("Ahora no",null)
-            .setPositiveButton("Acepto y deseo activar",(d,w)->{prefs.edit().putBoolean(BankNotificationService.ENABLED,true).apply();openNotificationSettings();updateAssistStatus();}).show();
-    }
-    private void openNotificationSettings(){
-        try{startActivity(new Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));}
-        catch(ActivityNotFoundException e){Toast.makeText(this,"Abre Ajustes > Acceso a notificaciones.",Toast.LENGTH_LONG).show();}
-    }
-    private void tryNotificationMatch(){
-        if(!prefs.getBoolean("welcome_accepted_v1",false)||!prefs.getBoolean("bank_confirmed",false)||autoSuspended||currentStep!=3||ocrBusy||receiptBlocked||currentReceipt==null||currentSms!=null||comparisonSnapshot!=null
-            ||!prefs.getBoolean(BankNotificationService.ENABLED,false)||!BankNotificationService.hasAccess(this))return;
-        BankEngine.Payment p=QuickMatch.SESSION.find(selected,currentReceipt,System.currentTimeMillis());
-        if(p==null)return;
-        invalidateComparison();currentSms=p;fromNotification=true;
-        manualSms.setText("Notificación reconocida (datos extraídos)\n"+p.bank.label+" · Bs. "+p.amount()+"\nReferencia: "+p.reference+"\nFecha: "+p.date+" · "+p.time+"\nTeléfono: "+present(p.payerPhone,false));
-        searchActionState(true);compareWhenReady();
     }
     private void showHistory(){
         Dialog dialog=new Dialog(this);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);

@@ -1,4 +1,4 @@
-# CuadraYA 0.26.0 — Validación Android
+# CuadraYA 0.27.0 — Validación Android
 
 CuadraYA compara los datos visibles de un capture de Pago Móvil con el texto de un SMS bancario que el comerciante copia o comparte. No tiene conexión bancaria, no procesa pagos y no confirma abonos. Esta distribución privada está destinada a validar el funcionamiento con los bancos de Venezuela antes de publicar la aplicación.
 
@@ -20,16 +20,17 @@ Formatos SMS: se mantienen los formatos ya observados para Banco de Venezuela, B
 
 ## Opciones nuevas
 - **Historial local:** opt-in, máximo 200 resúmenes durante 30 días; avisa si coincide banco, fecha y referencia con un registro previo. La referencia completa no se guarda (se guarda un identificador hash y su terminación). El resultado indica similitud, nunca confirmación de abono. Desactivar historial borra los resúmenes.
-- **Detección automática experimental:** opt-in explícito y autorización en Ajustes de Android. Solo la aplicación SMS predeterminada, solo avisos nuevos del banco receptor con remitentes exactos observados BDV 2662, Banesco 823, Mercantil 500 y formato reconocido. Conserva campos analizados en memoria, durante hasta 15 minutos, sin guardar o enviar SMS. Requiere referencia y fecha exactas y banco receptor reconocido en imagen; si hay más de un aviso distinto, no adivina. Una diferencia de monto se muestra como discrepancia. Si no hay autorización, el fabricante oculta el texto, el remitente aparece con alias o el formato no es compatible, usa compartir SMS o búsqueda/pegado. El acceso del sistema puede abarcar otras notificaciones; CuadraYA las descarta sin procesar. Puedes retirar el permiso en Ajustes, además de desactivar la función en CuadraYA.
-- Los permisos de cámara y de notificaciones son nuevos. La galería, compartir desde otras aplicaciones y la comparación asistida funcionan sin otorgarlos; la cámara normal también requiere el permiso de cámara cuando la aplicación lo declara. La captura automática y la detección deben validarse físicamente con los modelos y bancos reales.
-- No se solicita acceso a la bandeja SMS, accesibilidad, contacto o Internet.
+- La cámara inteligente requiere permiso de cámara. La galería, compartir desde otras aplicaciones y la comparación asistida funcionan sin otorgarlo. El escáner requiere validación física. Se eliminó por completo el módulo experimental de acceso a notificaciones de 0.26.0; no se solicita acceso a notificaciones ni se leen avisos en segundo plano.
+- No se solicita acceso a la bandeja SMS, notificaciones, accesibilidad, contacto o Internet.
 
 ## Privacidad
-- No se solicita acceso directo a SMS, accesibilidad, contactos, llamadas, Internet ni ubicación. La cámara normal se abre mediante un Intent explícito; el escáner opcional solicita cámara. La fotografía temporal se elimina tras el OCR o al cancelar.
-- Se procesa la imagen elegida y el texto que el usuario pega o comparte, o los avisos bancarios nuevos compatibles si activó la detección opcional; no se consulta la bandeja de Mensajes ni las conversaciones de WhatsApp. Nunca copies códigos de seguridad.
+- No se solicita acceso directo a SMS, notificaciones, accesibilidad, contactos, llamadas, Internet ni ubicación. La cámara normal se abre mediante un Intent explícito; el escáner opcional solicita cámara. La fotografía temporal se elimina tras el OCR o al cancelar.
+- Se procesa la imagen elegida y el texto que el usuario pega o comparte; no se consulta la bandeja de Mensajes ni las conversaciones de WhatsApp. Nunca copies códigos de seguridad.
 - El OCR es local. No hay servidor ni envío automático; la referencia se copia al portapapeles únicamente al pulsar una acción de búsqueda. El SMS se lee del portapapeles solo al pulsar Pegar, si su fecha de copia corresponde a la comparación/búsqueda actual. El método alternativo recibe únicamente el bloque que el usuario pega expresamente en el diálogo; no consulta el historial del teclado ni permite editar el SMS incorporado.
 - Se guardan el banco receptor, las opciones locales y la aceptación del mensaje de bienvenida. Si se activa el historial, se guardan resúmenes de comparación limitados, no fotos ni textos completos. El identificador de instalación sigue siendo ve.cobrolab.app.
 - Esta versión no tiene pantalla de prueba, simulaciones ni diagnóstico de laboratorio. Las pruebas automatizadas se conservan únicamente en el código de desarrollo.
+
+No desactives Play Protect. Si el dispositivo muestra una advertencia, no instales esta versión y comunica el mensaje al desarrollador.
 
 ## Compilación
 GitHub Actions ejecuta Java 17, Gradle 8.9, Android SDK 35, pruebas unitarias, compilación APK y verificación de firma, permisos y componentes.

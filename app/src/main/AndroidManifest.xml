@@ -22,9 +22,6 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/photo_paths" />
         </provider>
         <activity android:name=".SmartCaptureActivity" android:exported="false" android:screenOrientation="portrait" />
-        <service android:name=".BankNotificationService" android:exported="true" android:label="CuadraYA · Avisos bancarios" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
-        </service>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
