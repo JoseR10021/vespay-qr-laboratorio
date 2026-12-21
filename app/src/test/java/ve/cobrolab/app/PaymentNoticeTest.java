@@ -1,0 +1,29 @@
+package ve.cobrolab.app;
+import org.junit.Test;
+import static org.junit.Assert.*;
+import static ve.cobrolab.app.BankEngine.Bank.*;
+public class PaymentNoticeTest {
+    // Three deliberately fictitious receipt formats per catalog bank; not claims of live template validation.
+    @Test public void threeSyntheticFormatsForEveryBank(){
+        int count=0;
+        for(BankEngine.Bank bank:BankEngine.Bank.values())for(String phrase:new String[]{"Pago móvil recibido","Transferencia recibida","Depósito recibido"}){
+            String raw=bank.label+": "+phrase+" por Bs. 1.234,56 el 15/01/2026 10:20 Referencia: 000000123456";
+            PaymentNotice event=PaymentNotice.fromKnownSource(bank,raw,PaymentNotice.Origin.BANK_PUSH,1000);
+            assertNotNull(bank.label+phrase,event);assertNotNull(bank.label+phrase,event.payment);
+            assertEquals(123456,event.payment.cents);assertEquals("000000123456",event.payment.reference);assertTrue(event.hash.matches("[0-9a-f]{64}"));count++;
+        }
+        assertEquals(81,count);
+    }
+    @Test public void onlyKnownSourceAndIncomingOperation(){
+        String raw="Pago móvil recibido por Bs. 30,00 el 15/01/2026 10:20 Referencia: 000000123456";
+        assertNull(PaymentNotice.fromKnownSource(null,raw,PaymentNotice.Origin.BANK_PUSH,1000));
+        assertNotNull(PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.BANK_PUSH,1000).payment);
+        assertNull(PaymentNotice.fromKnownSource(BDV,"Banesco: "+raw,PaymentNotice.Origin.BANK_PUSH,1000));
+        assertNull(PaymentNotice.fromKnownSource(BDV,raw+" Código de seguridad 123654",PaymentNotice.Origin.BANK_PUSH,1000));
+        assertNull(PaymentNotice.fromKnownSource(BDV,"Te enviaste un Pago móvil "+raw,PaymentNotice.Origin.SMS_RECEIVER,1000));
+        assertNull(PaymentNotice.fromKnownSource(BDV,"Clave temporal: 123654",PaymentNotice.Origin.SMS_RECEIVER,1000));
+        assertNull(PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.MANUAL,1000));
+    }
+    @Test public void unknownOnlyHasSafeReviewMarker(){PaymentNotice event=PaymentNotice.fromKnownSource(BDV,"Pago móvil recibido, consulta tu cuenta.",PaymentNotice.Origin.BANK_PUSH,1000);assertNotNull(event);assertNull(event.payment);assertNotNull(event.review);assertFalse(event.review.contains("consulta tu cuenta"));}
+    @Test public void dedupAcrossChannels(){String raw="BDV: Pago móvil recibido por Bs. 10,00 el 15/01/2026 10:20 Referencia: 000000123456";assertEquals(PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.BANK_PUSH,1000).hash,PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.SMS_RECEIVER,2000).hash);}
+}

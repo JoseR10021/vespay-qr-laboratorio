@@ -148,7 +148,7 @@ public final class BankEngine {
         if(money!=null&&labelledMoney!=null&&cents(money)!=cents(labelledMoney))return null;
         long c=cents(money==null?labelledMoney:money); String r=unique(REF,t),d=date(t), tm=time(t);
         if(c<=0||r==null||d==null||tm==null)return null;
-        if((bank==Bank.BDV||bank==Bank.BANESCO||bank==Bank.MERCANTIL)&&r.length()!=12)return null;
+        if((bank==Bank.BDV||bank==Bank.BANESCO||bank==Bank.MERCANTIL)&&IncomingSmsFilter.kind(raw)==IncomingSmsFilter.Kind.MOBILE&&r.length()!=12)return null;
         if(normalizePhone(r)!=null)return null;
         return new Payment(bank,c,r,d,tm,smsPayerPhone(bank,t));
     }
@@ -276,6 +276,14 @@ public final class BankEngine {
     static String smsPayerPhone(Bank bank,String t){
         String prefix=bank==Bank.BDV?"\\bdel\\s+":bank==Bank.MERCANTIL?"\\bdesde\\s+el\\s+celular\\s+":"\\b(?:"+PAYER_LABEL+"|desde\\s+el\\s+celular)\\s*[:=-]?\\s*";
         return normalizePayerPhone(unique(Pattern.compile(prefix+PHONE_VALUE),t));
+    }
+    static String smsOriginBank(String raw){
+        return labelledBank(raw,ORIGIN_LABEL);
+    }
+    static String smsIdentitySuffix(String raw){
+        String text=normalized(raw);
+        String id=unique(Pattern.compile("\\b(?:cedula|ci|c\\.i\\.)\\s*[:=-]?\\s*(?:[vejgp]\\s*[-.]?\\s*)?([0-9]{5,10})(?![0-9])"),text);
+        return id==null?null:"••••"+id.substring(id.length()-4);
     }
     /**
      * Read a reference only next to its label or on the immediately following
