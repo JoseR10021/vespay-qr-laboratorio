@@ -26,21 +26,34 @@ public class BankNoticeListener extends NotificationListenerService {
     private void process(StatusBarNotification sbn){
         if(sbn==null||!CaptureSettings.consent(this)||!CaptureSettings.notificationAccess(this))return;
         String pkg=sbn.getPackageName();
+        BankEngine.Bank selected=CaptureSettings.selectedBank(this);
         if(BankSources.SMS_PACKAGES.contains(pkg)&&pkg.equals(Telephony.Sms.getDefaultSmsPackage(this))){
-            // Do not infer the sender from the conversation title or a message body.
+            // An Android messaging notification can omit the real sender URI.
+            // Never elevate title/display name to a trusted sender.
             NotificationCompat.MessagingStyle style=NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(sbn.getNotification());
-            if(style==null)return;
-            for(NotificationCompat.MessagingStyle.Message msg:style.getMessages()){
-                Person sender=msg.getPerson();
-                if(sender==null||sender.getUri()==null||!sender.getUri().startsWith("tel:"))continue;
-                BankEngine.Bank bank=BankSources.bySender(sender.getUri(),CaptureSettings.senders(this));
-                if(bank==null)continue;
-                capture(bank,msg.getText(),PaymentNotice.Origin.SMS_NOTIFICATION,msg.getTimestamp());
+            if(style!=null){
+                for(NotificationCompat.MessagingStyle.Message msg:style.getMessages()){
+                    Person sender=msg.getPerson();
+                    if(sender==null)continue; // own/outgoing messages
+                    String uri=sender.getUri();
+                    BankEngine.Bank known=uri!=null&&uri.startsWith("tel:")?BankSources.bySender(uri,BankSources.SENDERS):null;
+                    if(known!=null&&known!=selected)continue;
+                    capture(selected,msg.getText(),known==selected?PaymentNotice.Origin.SMS_NOTIFICATION:PaymentNotice.Origin.UNVERIFIED_SMS,msg.getTimestamp());
+                }
+            }else{
+                // Plain notification fallback: only self-identifying bank receipt text, review only.
+                // No title or sender-name inference and no history scan.
+                Bundle extras=sbn.getNotification().extras;
+                if(extras!=null){
+                    CharSequence body=extras.getCharSequence(Notification.EXTRA_BIG_TEXT);
+                    if(body==null)body=extras.getCharSequence(Notification.EXTRA_TEXT);
+                    capture(selected,body,PaymentNotice.Origin.UNVERIFIED_SMS,sbn.getPostTime());
+                }
             }
             return;
         }
         BankEngine.Bank bank=BankSources.byPackage(pkg);
-        if(bank==null||!CaptureSettings.trustedPush(this,bank,pkg))return;
+        if(bank==null||bank!=selected||!CaptureSettings.trustedPush(this,bank,pkg))return;
         Notification n=sbn.getNotification();Bundle x=n.extras;if(x==null)return;
         long at=sbn.getPostTime();if(at<CaptureSettings.prefs(this).getLong("consent_at",Long.MAX_VALUE))return;
         String title=value(x.getCharSequence(Notification.EXTRA_TITLE));
@@ -66,7 +79,7 @@ public class BankNoticeListener extends NotificationListenerService {
     private static String value(CharSequence x){return x==null?"":x.toString();}
     private void capture(BankEngine.Bank bank,CharSequence text,PaymentNotice.Origin origin,long at){
         if(text==null||at<CaptureSettings.prefs(this).getLong("consent_at",Long.MAX_VALUE)||at>System.currentTimeMillis()+60000)return;
-        PaymentNotice event=PaymentNotice.fromKnownSource(bank,text.toString(),origin,at);
+        PaymentNotice event=origin==PaymentNotice.Origin.UNVERIFIED_SMS?PaymentNotice.fromUnverifiedSms(bank,text.toString(),at):PaymentNotice.fromKnownSource(bank,text.toString(),origin,at);
         if(event!=null){CaptureSettings.beat(this);PaymentRepository.get(this).ingest(event);}
     }
 }

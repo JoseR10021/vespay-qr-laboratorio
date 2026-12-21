@@ -20,7 +20,7 @@ final class ResultCard extends LinearLayout {
         setOrientation(VERTICAL);
         setPadding(dp(15),dp(17),dp(15),dp(15));
         setBackground(shape(BRAND,0,10));
-        int tone=(summary.tone==ResultSummary.Tone.FULL||summary.tone==ResultSummary.Tone.AUTOMATIC)?RESULT_MATCH:summary.tone==ResultSummary.Tone.MISMATCH?RESULT_DIFFERENT:RESULT_UNCERTAIN;
+        int tone=(summary.tone==ResultSummary.Tone.FULL||summary.tone==ResultSummary.Tone.AUTOMATIC)?RESULT_MATCH:(summary.tone==ResultSummary.Tone.MISMATCH||summary.tone==ResultSummary.Tone.REVIEW)?RESULT_DIFFERENT:RESULT_UNCERTAIN;
         int kind=(summary.tone==ResultSummary.Tone.FULL||summary.tone==ResultSummary.Tone.AUTOMATIC)?CHECK:summary.tone==ResultSummary.Tone.MISMATCH?CROSS:ALERT;
         LinearLayout headline=new LinearLayout(context);headline.setOrientation(HORIZONTAL);headline.setGravity(Gravity.CENTER_VERTICAL);
         Symbol large=new Symbol(context,tone,kind,true);

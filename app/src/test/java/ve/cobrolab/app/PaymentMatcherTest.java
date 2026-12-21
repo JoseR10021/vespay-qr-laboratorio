@@ -38,4 +38,10 @@ public class PaymentMatcherTest {
         assertEquals("Aviso conciliado",ResultSummary.fromAutomatic(details).verdictLabel());
     }
     @Test public void bankTimeWorksAcrossMidnight(){assertEquals(MATCH,test(r(BDV.label,"000000123456",123456,"2026-01-16","00:03"),p("000000123456",123456,"2026-01-15","23:59","recibido",PaymentNotice.Origin.BANK_PUSH),false).status);}
+    @Test public void unverifiedOriginNeverConciliatesEvenWithExactFields(){
+        assertEquals(UNVERIFIED_SOURCE,test(receipt(),p("000000123456",123456,"2026-01-15","10:20","por revisar",PaymentNotice.Origin.UNVERIFIED_SMS),false).status);
+        assertEquals(UNVERIFIED_SOURCE,test(receipt(),p("000000123456",123456,"2026-01-15","10:20","recibido",PaymentNotice.Origin.UNVERIFIED_SMS),false).status);
+        BankEngine.Comparison comparison=BankEngine.compareDetails(receipt(),p("000000123456",123456,"2026-01-15","10:20","por revisar",PaymentNotice.Origin.UNVERIFIED_SMS).payment());
+        assertEquals(ResultSummary.Tone.REVIEW,ResultSummary.fromReview(comparison).tone);
+    }
 }

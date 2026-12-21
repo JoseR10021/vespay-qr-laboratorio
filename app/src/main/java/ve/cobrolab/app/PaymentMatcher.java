@@ -4,7 +4,7 @@ import java.util.*;
 
 /** Exact amount/reference + verified bank + bounded local bank time. Partial references never auto-consume. */
 final class PaymentMatcher {
-    enum Status { MATCH, NOT_FOUND, ALREADY_USED, AMOUNT_DIFFERENT, TIME_DIFFERENT, PARTIAL_REVIEW, AMBIGUOUS, SOURCE_CONFLICT, NEEDS_REVIEW, ERROR }
+    enum Status { MATCH, NOT_FOUND, ALREADY_USED, AMOUNT_DIFFERENT, TIME_DIFFERENT, PARTIAL_REVIEW, AMBIGUOUS, SOURCE_CONFLICT, UNVERIFIED_SOURCE, NEEDS_REVIEW, ERROR }
     static final class Candidate {
         final long id,cents;final BankEngine.Bank bank;final String reference,date,time,phone,state;final PaymentNotice.Origin origin;
         Candidate(long id,BankEngine.Bank bank,String ref,long cents,String date,String time,String phone,String state,PaymentNotice.Origin origin){
@@ -33,6 +33,7 @@ final class PaymentMatcher {
         Candidate p=exact.get(0);
         if("conciliado".equals(p.state))return new Result(Status.ALREADY_USED,p);
         if("conflicto".equals(p.state))return new Result(Status.SOURCE_CONFLICT,p);
+        if(p.origin==PaymentNotice.Origin.UNVERIFIED_SMS||"por revisar".equals(p.state))return result(Status.UNVERIFIED_SOURCE);
         if(!"recibido".equals(p.state)||p.origin==PaymentNotice.Origin.MANUAL)return result(Status.NOT_FOUND);
         if(p.cents!=r.cents)return new Result(Status.AMOUNT_DIFFERENT,p);
         if(!within(receiptAt,p,window))return new Result(Status.TIME_DIFFERENT,p);

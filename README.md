@@ -1,4 +1,4 @@
-# CuadraYA 0.30.0 — integración QA de detección local
+# CuadraYA 0.31.0 — piloto Venezuela: configuración sencilla
 
 Android nativo Java 17 (base existente), minSdk 26, targetSdk 35, CameraX y ML Kit OCR.
 Paquete ve.cobrolab.app. No se conecta a entidades bancarias, no mueve dinero
@@ -22,25 +22,27 @@ el acceso a notificaciones de aplicaciones instaladas por ciertos mecanismos.
 
 ## Configuración y flujo
 
-1. Banco receptor: selecciona tu banco. En una variante automática, entra en
-   Configurar detección automática. Lee el consentimiento explícito.
-2. Concede acceso a notificaciones si Android lo permite. Si el dispositivo
-   bloquea este acceso, conserva el modo manual. El permiso directo de SMS solo
-   se presenta en smsReview y exige consentimiento adicional.
-3. Configura el origen: remitente exacto conocido o aplicación bancaria
-   reconocida, instalada desde Google Play y aprobada por el comerciante.
-   Se guarda una huella de su certificado; no se confía en un nombre escrito
-   en el texto. Las fuentes permanecen configuradas al cambiar de banco.
-4. Si el servicio se suspende, revisa los ajustes normales de batería/inicio
-   automático del fabricante. No es requisito para el modo manual.
-5. Pulsa Probar: genera datos ficticios en un Room **en memoria**, prueba
-   inserción, duplicado, conciliación y bloqueo; no crea pagos reales.
-6. Espera un aviso real de recepción. Comprueba Pagos recibidos. Escanea el
-   comprobante del cliente. El paso 2 verifica historial y referencia usada
-   antes de abrir el paso 3. La escucha automática busca en los pagos guardados.
-7. Si no encuentra, reintenta cada 3 s durante aproximadamente 15 s mientras
-   la operación sigue abierta. Hay aviso local genérico opcional si la app queda en segundo plano y el sistema permite notificaciones (sin datos bancarios). Puede iniciar una búsqueda nueva o usar el SMS
-   manual. La app muestra el resultado y los detalles. Comprueba el saldo en el banco.
+1. Elige el banco receptor.
+2. Pulsa **Activar / configurar detección automática** y acepta el consentimiento.
+   Android mostrará su pantalla de acceso a notificaciones. Autoriza CuadraYA
+   solo si el sistema lo permite; si no, usa el modo manual. Al volver, pulsa
+   **Empezar a comparar**. No se piden números de remitente ni una aprobación
+   separada de cada app bancaria. Una actualización de 0.30 pide de nuevo el
+   consentimiento porque cambió el tratamiento de avisos de origen desconocido.
+3. Recibe avisos reales y revisa **Pagos recibidos**. Escanea un comprobante.
+   La aplicación intenta conciliar automáticamente durante unos segundos;
+   **Comparar SMS manualmente** conserva el flujo de búsqueda, compartir y pegar
+   en la misma APK. Puede elegirse antes de escanear o mientras espera.
+4. Si el remitente es desconocido, solo un aviso completo que identifica el
+   banco receptor por su contenido puede aparecer como **POR REVISAR**.
+   Comprueba el movimiento en el banco; una coincidencia textual no autentica
+   el SMS. Un aviso verificado posterior puede resolver la revisión sin que
+   el aviso anterior haya reservado la referencia.
+5. La alerta roja del paso 2, el registro de comprobantes leídos y la barrera
+   de referencias usadas siguen activos en ambos modos.
+6. Opcional: Probar detección local usa datos ficticios en Room temporal
+   (no crea pagos reales); retención, batería y avisos tardíos están en Ajustes
+   avanzados y no son necesarios para empezar.
 
 La coincidencia automática exige referencia exacta, céntimos exactos, banco
 receptor reconocido en OCR, fecha/hora dentro de la ventana (15 minutos por
@@ -52,16 +54,26 @@ como origen automático; se guardan sus datos solo si el historial está activo.
 
 ## Orígenes y formatos
 
-BankSources contiene un catálogo explícito (10 paquetes de apps bancarias);
-los demás bancos del catálogo se conservan para comparación manual y remitentes
-configurados. Remitentes iniciales facilitados por el usuario: BDV 2662,
-Banesco 823, Mercantil 500. No se inventan los restantes. Los paquetes
-reconocidos han de corresponder a una app de Play y su firma se registra
-al aprobarla; es un control de origen, no una certificación bancaria.
-Para avisos SMS por notificación solamente se acepta el paquete de mensajería
-predeterminado si está reconocido y un remitente individual con URI tel:
-coincidente; títulos/nombres visibles no bastan. Android y cada app de
-mensajería pueden omitir esos metadatos. El receptor directo es alternativo.
+BankSources contiene un catálogo explícito (10 paquetes de apps bancarias)
+y conjuntos de remitentes exactos por banco. Se conservan las tres referencias
+iniciales comprobadas por el proyecto (BDV 2662, Banesco 823, Mercantil 500);
+no se agregan números no validados como si fueran oficiales. Las colecciones
+permiten varios remitentes por banco sin cambiar la interface; un número
+nuevo nunca se autoriza por sí solo ni se aprende por texto.
+
+La escucha está limitada al banco elegido. Una app bancaria catalogada debe
+estar instalada desde Play y su firma se fija localmente la primera vez bajo
+el consentimiento general; posteriores cambios de firma se rechazan.
+Esto es control de procedencia por paquete/instalador/firma local y no es
+autenticación independiente del banco. Para los avisos SMS por notificación,
+se acepta exclusivamente una app de mensajería predeterminada reconocida.
+Una URI individual tel: que coincida exactamente con el catálogo permite
+conciliación de avisos. Cuando faltan metadatos de remitente o el origen
+es nuevo, solo se registra una revisión si el texto identifica explícitamente
+el banco elegido y se extrae una única recepción con monto, referencia, fecha
+y hora. Nunca se usa el título de la conversación para autenticar un SMS.
+No se inspeccionan conversaciones de otras apps ni se envían datos.
+El receptor directo de SMS conserva estas restricciones.
 
 BankParserCatalog centraliza un perfil versionado por banco. IncomingSmsFilter y BankEngine reutilizan las reglas legadas para BDV,
 Banesco, Mercantil y Bancaribe, más formatos genéricos conservadores para las
@@ -74,11 +86,15 @@ personales, SMS completos o credenciales.
 ## Persistencia y protección
 
 Room payments: referencia/banco únicos, hash de texto indexado (deduplicación de cinco minutos), monto en céntimos,
-fecha/hora, origen, estado recibido/conciliado/sin interpretar/conflicto,
+fecha/hora, origen, estado recibido/conciliado/sin interpretar/conflicto/por revisar,
 banco pagador si reconocido y datos de identidad limitados. La transacción
 de conciliación registra una huella de uso antes de consumir el pago.
 Se conservan los hashes de referencias usadas y el ReceiptLedger de 0.29
-aunque se borre la lista. Retención de datos detallados: 30 días por defecto,
+aunque se borre la lista. Un aviso no verificado conserva un hash de la
+referencia, sus últimos cuatro dígitos, banco, importe y fecha/hora, sin SMS
+completo, sin teléfono y sin ocupar la columna UNIQUE de referencias normales.
+Los SMS pendientes de 0.30 que pudieron usar números configurados se migran
+a revisión sin borrar registros de referencias utilizadas. Retención de datos detallados: 30 días por defecto,
 configurable 1–90, limpieza al abrir/recibir y trabajo periódico de Android.
 El listado muestra el día de Venezuela y búsqueda local.
 Android concede acceso de notificaciones amplio; solo se almacenan datos
@@ -100,7 +116,7 @@ de formatos previos, filtros de seguridad, comparación, referencias usadas,
 origen permitido, importación de SMS, cámara/estructura y duplicados.
 
 En Android de laboratorio, primero prueba la configuración, luego un aviso
-real de prueba autorizado (banco y remitente configurados). Intenta escanear
+real de prueba autorizado del banco elegido; verifica que no se pide número. Intenta escanear
 dos veces el mismo recibo (bloqueo rojo en paso 2). Comprueba variaciones de
 monto, tiempo y referencia. Tras reiniciar, comprueba el estado del listener.
 

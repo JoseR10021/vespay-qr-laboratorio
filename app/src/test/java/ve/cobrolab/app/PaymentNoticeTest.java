@@ -35,4 +35,25 @@ public class PaymentNoticeTest {
     }
     @Test public void unknownOnlyHasSafeReviewMarker(){PaymentNotice event=PaymentNotice.fromKnownSource(BDV,"Pago móvil recibido, consulta tu cuenta.",PaymentNotice.Origin.BANK_PUSH,1000);assertNotNull(event);assertNull(event.payment);assertNotNull(event.review);assertFalse(event.review.contains("consulta tu cuenta"));}
     @Test public void dedupAcrossChannels(){String raw="BDV: Pago móvil recibido por Bs. 10,00 el 15/01/2026 10:20 Referencia: 000000123456";assertEquals(PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.BANK_PUSH,1000).hash,PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.SMS_RECEIVER,2000).hash);}
+    @Test public void newSenderIsReviewOnlyAndCannotReserveReference(){
+        String raw="BDV: Pago móvil recibido por Bs. 10,00 el 15/01/2026 10:20 Referencia: 000000123456";
+        PaymentNotice unknown=PaymentNotice.fromUnverifiedSms(BDV,raw,1000);
+        assertNotNull(unknown);assertEquals(PaymentNotice.Origin.UNVERIFIED_SMS,unknown.origin);
+        PaymentEntry row=PaymentEntry.from(unknown);
+        assertEquals("por revisar",row.state);assertNull(row.reference);assertNull(row.phone);
+        assertEquals(1000,row.cents);assertEquals(PaymentNotice.reviewKey(BDV,"000000123456"),row.textHash);
+        assertFalse(row.review.contains("000000123456"));
+        PaymentNotice trusted=PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.BANK_PUSH,2000);
+        assertNotNull(trusted);assertNotEquals(trusted.hash,unknown.hash);
+        assertEquals("000000123456",PaymentEntry.from(trusted).reference);
+        assertNull(PaymentNotice.fromKnownSource(BDV,raw,PaymentNotice.Origin.UNVERIFIED_SMS,1000));
+    }
+    @Test public void unknownSenderRequiresExplicitBankAndCompleteIncomingFormat(){
+        String raw="Pago móvil recibido por Bs. 10,00 el 15/01/2026 10:20 Referencia: 000000123456";
+        assertNull(PaymentNotice.fromUnverifiedSms(BDV,raw,1000));
+        assertNull(PaymentNotice.fromUnverifiedSms(BDV,"Banesco: "+raw,1000));
+        assertNull(PaymentNotice.fromUnverifiedSms(BDV,"BDV: "+raw+" Clave temporal 456789",1000));
+        assertNull(PaymentNotice.fromUnverifiedSms(BDV,"BDV: Pago móvil recibido",1000));
+        assertNull(PaymentNotice.fromUnverifiedSms(BDV,"Nos vemos a las 10:20",1000));
+    }
 }

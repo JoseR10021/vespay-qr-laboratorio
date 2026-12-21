@@ -10,7 +10,7 @@ import java.util.*;
 final class CaptureSettings {
     private static volatile boolean connected;
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("capture_v1",Context.MODE_PRIVATE);}
-    static boolean consent(Context c){return BuildConfig.AUTO_CAPTURE&&prefs(c).getBoolean("consent",false);}
+    static boolean consent(Context c){return BuildConfig.AUTO_CAPTURE&&prefs(c).getBoolean("consent",false)&&prefs(c).getInt("consent_scope",0)==2;}
     static boolean notificationAccess(Context c){
         if(!BuildConfig.AUTO_CAPTURE)return false;
         ComponentName component=new ComponentName(c,c.getPackageName()+".BankNoticeListener");
@@ -43,15 +43,21 @@ final class CaptureSettings {
     }
     static long heartbeat(Context c){return prefs(c).getLong("last_allowed_event",0);}
     static void beat(Context c){prefs(c).edit().putLong("last_allowed_event",System.currentTimeMillis()).apply();}
-    static String sender(Context c,BankEngine.Bank bank){return prefs(c).getString("sender_"+bank.name(),BankSources.SENDERS.get(bank));}
-    static Map<BankEngine.Bank,String> senders(Context c){EnumMap<BankEngine.Bank,String> result=new EnumMap<>(BankEngine.Bank.class);for(BankEngine.Bank b:BankEngine.Bank.values()){String s=sender(c,b);if(s!=null&&!s.isEmpty())result.put(b,s);}return result;}
-    static boolean setSender(Context c,BankEngine.Bank b,String value){
-        String n=BankSources.normalizeSender(value);
-        if(n==null&&!value.trim().isEmpty())return false;
-        for(Map.Entry<BankEngine.Bank,String> e:senders(c).entrySet())if(e.getKey()!=b&&n!=null&&n.equals(BankSources.normalizeSender(e.getValue())))return false;
-        prefs(c).edit().putString("sender_"+b.name(),n==null?"":n).apply();return true;
+    static BankEngine.Bank selectedBank(Context c){
+        try{return BankEngine.Bank.valueOf(c.getSharedPreferences("perfil",Context.MODE_PRIVATE).getString("bank","BDV"));}
+        catch(IllegalArgumentException ex){return BankEngine.Bank.BDV;}
     }
-    // A package must be on the fixed allowlist, installed from Play, and explicitly approved.
+    static void enable(Context c){
+        // Consent covers only the selected bank; do not trust legacy manually entered numbers.
+        SharedPreferences p=prefs(c);SharedPreferences.Editor editor=p.edit()
+            .putBoolean("consent",true).putInt("consent_scope",2)
+            .putLong("consent_at",System.currentTimeMillis());
+        for(String key:p.getAll().keySet())if(key.startsWith("sender_"))editor.remove(key);
+        editor.apply();
+    }
+    static boolean hasCurrentConsent(Context c){return consent(c)&&prefs(c).getInt("consent_scope",0)==2;}
+    // First use pins the signer of the catalogued bank app installed through Play.
+    // Global consent explicitly covers this action; changed signatures fail closed.
     static String installedSigner(Context c,String pkg){
         try{
             PackageManager pm=c.getPackageManager();
@@ -67,14 +73,16 @@ final class CaptureSettings {
             return PaymentNotice.hash(String.join("|",certs));
         }catch(Exception e){return null;}
     }
-    static boolean approvePush(Context c,BankEngine.Bank bank){
-        String pkg=BankSources.PACKAGES.get(bank);if(pkg==null)return false;
-        String signer=installedSigner(c,pkg);if(signer==null)return false;
-        prefs(c).edit().putString("cert_"+bank.name(),signer).apply();return true;
-    }
-    static boolean trustedPush(Context c,BankEngine.Bank bank,String pkg){
-        if(bank==null||!pkg.equals(BankSources.PACKAGES.get(bank)))return false;
-        String expected=prefs(c).getString("cert_"+bank.name(),"");
-        return !expected.isEmpty()&&expected.equals(installedSigner(c,pkg));
+    static synchronized boolean trustedPush(Context c,BankEngine.Bank bank,String pkg){
+        if(!consent(c)||bank==null||bank!=selectedBank(c)||!pkg.equals(BankSources.PACKAGES.get(bank)))return false;
+        String signer=installedSigner(c,pkg);
+        if(signer==null)return false;
+        SharedPreferences p=prefs(c);
+        String expected=p.getString("cert_"+bank.name(),"");
+        if(expected.isEmpty()){
+            // Trust-on-first-use of a catalogued Play install, not independent bank authentication.
+            return p.edit().putString("cert_"+bank.name(),signer).commit();
+        }
+        return expected.equals(signer);
     }
 }

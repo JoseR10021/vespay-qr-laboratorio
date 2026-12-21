@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Display-only projection of the six comparisons. Never changes the compared data. */
 final class ResultSummary {
-    enum Tone { FULL, MISMATCH, UNCERTAIN, AUTOMATIC }
+    enum Tone { FULL, MISMATCH, UNCERTAIN, AUTOMATIC, REVIEW }
     final ReceiptSimilarity score;
     final Tone tone;
     final List<Row> rows;
@@ -29,9 +29,9 @@ final class ResultSummary {
         }
         private static String present(String value){return value==null?"No consta":value;}
     }
-    private ResultSummary(BankEngine.Comparison comparison,boolean automatic){
+    private ResultSummary(BankEngine.Comparison comparison,boolean automatic,boolean review){
         score=ReceiptSimilarity.from(comparison);
-        tone=automatic?Tone.AUTOMATIC:comparison.allMatch()&&score.total>0?Tone.FULL:comparison.different()?Tone.MISMATCH:Tone.UNCERTAIN;
+        tone=automatic?Tone.AUTOMATIC:review?Tone.REVIEW:comparison.allMatch()&&score.total>0?Tone.FULL:comparison.different()?Tone.MISMATCH:Tone.UNCERTAIN;
         List<Row> ordered=new ArrayList<>();
         for(BankEngine.Check check:comparison.checks)ordered.add(new Row(check,automatic));
         ordered.sort(Comparator.comparingInt(row->rank(row.check.label)));
@@ -48,10 +48,11 @@ final class ResultSummary {
             default:return 6;
         }
     }
-    static ResultSummary from(BankEngine.Comparison comparison){return new ResultSummary(comparison,false);}
-    static ResultSummary fromAutomatic(BankEngine.Comparison comparison){return new ResultSummary(comparison,true);}
-    String verdictLabel(){return tone==Tone.AUTOMATIC?"Aviso conciliado":tone==Tone.FULL?"¡Cuadró!":tone==Tone.MISMATCH?"¡Ojo! No cuadra":"Comparación incompleta";}
+    static ResultSummary from(BankEngine.Comparison comparison){return new ResultSummary(comparison,false,false);}
+    static ResultSummary fromAutomatic(BankEngine.Comparison comparison){return new ResultSummary(comparison,true,false);}
+    static ResultSummary fromReview(BankEngine.Comparison comparison){return new ResultSummary(comparison,false,true);}
+    String verdictLabel(){return tone==Tone.REVIEW?"Origen no verificado · revisar":tone==Tone.AUTOMATIC?"Aviso conciliado":tone==Tone.FULL?"¡Cuadró!":tone==Tone.MISMATCH?"¡Ojo! No cuadra":"Comparación incompleta";}
     String heading(){return score.percent+" % de similitud";}
-    String explanation(){if(tone==Tone.AUTOMATIC)return "Referencia y monto exactos; fecha/hora dentro de ventana. "+score.matches+" de "+score.total+" criterios idénticos.";return score.matches+" de "+score.total+" criterios coinciden plenamente";}
+    String explanation(){if(tone==Tone.REVIEW)return "La similitud del texto no autentica el remitente. Consulta el movimiento real en tu banco.";if(tone==Tone.AUTOMATIC)return "Referencia y monto exactos; fecha/hora dentro de ventana. "+score.matches+" de "+score.total+" criterios idénticos.";return score.matches+" de "+score.total+" criterios coinciden plenamente";}
     static final String WARNING="CuadraYA solo compara los datos del capture con el SMS recibido en tu teléfono. La coincidencia no garantiza el abono. Consulta los movimientos de tu cuenta en tu banca para confirmar la recepción.";
 }
