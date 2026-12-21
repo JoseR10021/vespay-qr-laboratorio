@@ -83,7 +83,7 @@ public final class SmartCaptureActivity extends ComponentActivity {
     @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] results){
         super.onRequestPermissionsResult(requestCode,permissions,results);
         if(requestCode==7&&results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)startCamera();
-        else if(requestCode==7)status.setText("Permiso de cámara no concedido. Usa Cámara normal o importa una imagen.");
+        else if(requestCode==7)status.setText("Permiso no concedido. Regresa e importa o comparte una imagen.");
     }
     private void startCamera(){
         com.google.common.util.concurrent.ListenableFuture<ProcessCameraProvider> ready=ProcessCameraProvider.getInstance(this);

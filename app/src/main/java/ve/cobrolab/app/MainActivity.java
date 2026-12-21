@@ -174,7 +174,7 @@ public class MainActivity extends Activity {
         selector.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
             @Override public void onItemSelected(AdapterView<?> parent,View view,int pos,long id){
                 BankEngine.Bank b=BankEngine.Bank.values()[pos];
-                if(b!=selected){selected=b;prefs.edit().putString("bank",b.name()).putBoolean("bank_confirmed",false).apply();QuickMatch.SESSION.clear();clear();updateProfile();}
+                if(b!=selected){selected=b;prefs.edit().putString("bank",b.name()).putBoolean("bank_confirmed",false).apply();QuickMatch.SESSION.clear();clear();updateProfile();updateAssistStatus();}
             }
             @Override public void onNothingSelected(AdapterView<?> p){}
         });
@@ -393,7 +393,19 @@ public class MainActivity extends Activity {
         }
     }
     private void capture(){openCamera(true);}
-    private void captureNormal(){openCamera(false);}
+    private void captureNormal(){
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},29);return;
+        }
+        openCamera(false);
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(code,permissions,results);
+        if(code==29){
+            if(results.length>0&&results[0]==PackageManager.PERMISSION_GRANTED)openCamera(false);
+            else ocrState.setText("Sin permiso de cámara. Importa una imagen desde la galería o comparte el comprobante.");
+        }
+    }
     private void openCamera(boolean smart){
         imageBank=selected;
         try{
@@ -623,7 +635,7 @@ public class MainActivity extends Activity {
         if(smsHint==null)return;
         if(receiptOnSms!=null){
             BankEngine.Receipt r=currentReceipt;
-            receiptOnSms.setText(r==null?"":"Comprobante leído · "+(r.cents>0?"Bs. "+r.amount():"Monto no consta")+"\nRef. "+present(r.reference,false)+" · "+present(r.date,false)+" "+present(r.time,false)+"\nBanco: "+present(r.receiver,false)+(duplicateReceipt?"\n⚠ Referencia ya comparada":""));
+            receiptOnSms.setText(r==null?"":"Comprobante leído · "+(r.cents>0?"Bs. "+r.amount():"Monto no consta")+"\nRef. "+present(r.reference,false)+" · "+present(r.date,false)+" "+present(r.time,false)+"\nBanco receptor: "+present(r.receiver,false)+"\nBanco pagador: "+present(r.origin,false)+" · Tel.: "+present(r.payerPhone,false)+(duplicateReceipt?"\n⚠ Referencia ya comparada":""));
             receiptOnSms.setVisibility(r==null?View.GONE:View.VISIBLE);
         }
         String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
@@ -684,7 +696,8 @@ public class MainActivity extends Activity {
         }catch(SecurityException ignored){}
     }
     private void manualSmsSearch(){
-        autoSuspended=true;        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
+        autoSuspended=true;
+        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
         clipboardStartedAt=System.currentTimeMillis();
         clearSelectedSms();pendingAutoCompare=false;verdict.setText("Todavía no hay una comparación.");
@@ -702,7 +715,8 @@ public class MainActivity extends Activity {
         keyboardPasteButton.setVisibility(View.VISIBLE);
     }
     private void pasteSelectedSms(){
-        autoSuspended=true;        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
+        autoSuspended=true;
+        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref)){
             rejectImport("Primero necesitas un comprobante con la referencia legible.");return;
         }
@@ -744,7 +758,8 @@ public class MainActivity extends Activity {
         if(keyboardPasteDialog!=null){Dialog d=keyboardPasteDialog;keyboardPasteDialog=null;d.dismiss();}
     }
     private void showKeyboardPaste(){
-        autoSuspended=true;        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
+        autoSuspended=true;
+        String ref=currentReceipt==null?null:BankEngine.searchReference(currentReceipt.reference);
         if(!ReceiptSearchGate.canOpen(currentStep,ocrBusy,receiptBlocked,ref))return;
         dismissKeyboardPaste();
         int request=imageSequence;long started=clipboardStartedAt;
@@ -892,7 +907,8 @@ public class MainActivity extends Activity {
         if(window!=null)window.setLayout(Math.min(dp(420),Math.max(dp(240),getResources().getDisplayMetrics().widthPixels-dp(40))),-2);
     }
     private void importSelectedSms(CharSequence chosen){
-        autoSuspended=true;        clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();keyboardPasteButton.setVisibility(View.GONE);
+        autoSuspended=true;
+        clipboardReadSequence++;dismissKeyboardPaste();dismissBankNotice();keyboardPasteButton.setVisibility(View.GONE);
         showStep(3);
         if(chosen==null||chosen.length()==0||chosen.length()>800){
             rejectImport("Texto vacío o demasiado largo. Copia solamente el SMS de un pago recibido.");return;
@@ -955,7 +971,7 @@ public class MainActivity extends Activity {
         if(assistStatus==null)return;
         boolean enabled=prefs.getBoolean(BankNotificationService.ENABLED,false),granted=BankNotificationService.hasAccess(this);
         if(!granted)QuickMatch.SESSION.clear();
-        assistStatus.setText(enabled&&granted?"Detección automática activa (avisos compatibles, últimos 15 minutos).":enabled?"Detección pendiente: falta autorizar el acceso en Android.":"Detección automática desactivada.");
+        assistStatus.setText(enabled&&granted&&(selected!=BankEngine.Bank.BDV&&selected!=BankEngine.Bank.BANESCO&&selected!=BankEngine.Bank.MERCANTIL)?"Este banco necesita compartir o pegar el SMS. La detección automática aún no está homologada.":enabled&&granted?"Detección automática activa (avisos compatibles, últimos 15 minutos).":enabled?"Detección pendiente: falta autorizar el acceso en Android.":"Detección automática desactivada.");
         assistButton.setText(enabled?"Administrar detección automática":"Activar detección automática");
     }
     private void configureAssist(){
