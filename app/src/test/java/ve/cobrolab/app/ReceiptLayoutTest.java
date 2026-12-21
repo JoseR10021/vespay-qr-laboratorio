@@ -121,7 +121,7 @@ public class ReceiptLayoutTest {
         lines.add(l("04000000000",400,210,550));
         Receipt r=parseReceiptLayout(raw(lines),lines);
         assertNotNull(r);assertNull(r.reference);assertFalse(r.basic());
-        assertFalse(ReceiptSearchGate.canOpen(3,false,false,r.reference));
+        assertFalse(ReceiptSearchGate.canOpen(3,false,false,ReceiptReadGuard.Decision.NEW_READ,1,1,r));
     }
     @Test public void independentSecondReadingCanRecoverReferenceAndPhone(){
         List<ReceiptLayout.Line> bad=receipt("BANCARIBE","BANCO DIGITAL DE");
