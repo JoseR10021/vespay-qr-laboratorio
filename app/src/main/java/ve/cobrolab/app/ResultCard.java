@@ -20,7 +20,7 @@ final class ResultCard extends LinearLayout {
         setOrientation(VERTICAL);
         setPadding(dp(15),dp(17),dp(15),dp(15));
         setBackground(shape(BRAND,0,10));
-        int tone=(summary.tone==ResultSummary.Tone.FULL||summary.tone==ResultSummary.Tone.AUTOMATIC)?RESULT_MATCH:(summary.tone==ResultSummary.Tone.MISMATCH||summary.tone==ResultSummary.Tone.REVIEW)?RESULT_DIFFERENT:RESULT_UNCERTAIN;
+        int tone=(summary.tone==ResultSummary.Tone.FULL||summary.tone==ResultSummary.Tone.AUTOMATIC)?RESULT_MATCH:(summary.tone==ResultSummary.Tone.MISMATCH||summary.tone==ResultSummary.Tone.REVIEW||summary.tone==ResultSummary.Tone.AUTOMATIC_REVIEW)?RESULT_DIFFERENT:RESULT_UNCERTAIN;
         int kind=(summary.tone==ResultSummary.Tone.FULL||summary.tone==ResultSummary.Tone.AUTOMATIC)?CHECK:summary.tone==ResultSummary.Tone.MISMATCH?CROSS:ALERT;
         LinearLayout headline=new LinearLayout(context);headline.setOrientation(HORIZONTAL);headline.setGravity(Gravity.CENTER_VERTICAL);
         Symbol large=new Symbol(context,tone,kind,true);
@@ -37,7 +37,7 @@ final class ResultCard extends LinearLayout {
         addView(headline,new LayoutParams(-1,-2));
         addDivider(15,3);
         for(ResultSummary.Row row:summary.rows){
-            addCheck(row);
+            addCheck(row,summary.sourceLabel);
             addDivider(2,2);
         }
         LinearLayout warning=new LinearLayout(context);warning.setOrientation(HORIZONTAL);warning.setGravity(Gravity.TOP);
@@ -54,7 +54,7 @@ final class ResultCard extends LinearLayout {
         LayoutParams p=new LayoutParams(-1,dp(1));p.topMargin=dp(top);p.bottomMargin=dp(bottom);
         addView(divider,p);
     }
-    private void addCheck(ResultSummary.Row row){
+    private void addCheck(ResultSummary.Row row,String sourceLabel){
         Context c=getContext();
         BankEngine.Status status=row.check.status;
         int color=status==BankEngine.Status.MATCH?RESULT_MATCH:status==BankEngine.Status.DIFFERENT?RESULT_DIFFERENT:RESULT_UNCERTAIN;
@@ -79,12 +79,12 @@ final class ResultCard extends LinearLayout {
             values.setOrientation(VERTICAL);
             values.addView(valueColumn("Comprobante",row.receiptValue),new LayoutParams(-1,-2));
             LayoutParams second=new LayoutParams(-1,-2);second.topMargin=dp(6);
-            values.addView(valueColumn("SMS banco",row.smsValue),second);
+            values.addView(valueColumn(sourceLabel,row.smsValue),second);
         }else{
             LayoutParams first=new LayoutParams(0,-2,1f);first.rightMargin=dp(6);
             values.addView(valueColumn("Comprobante",row.receiptValue),first);
             LayoutParams second=new LayoutParams(0,-2,1f);second.leftMargin=dp(6);
-            values.addView(valueColumn("SMS banco",row.smsValue),second);
+            values.addView(valueColumn(sourceLabel,row.smsValue),second);
         }
         item.addView(values,new LayoutParams(-1,-2));
         addView(item,new LayoutParams(-1,-2));

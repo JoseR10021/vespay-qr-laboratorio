@@ -50,5 +50,25 @@ final class PaymentMatcher {
         }
         return new BankEngine.Comparison(checks);
     }
+    /** A rejected but single trusted received candidate may be displayed, never consumed.
+     *  Never reveal a manual, previously used, unverified or conflicting candidate as bank evidence. */
+    static BankEngine.Comparison reviewDetails(BankEngine.Receipt r,Result result){
+        if(r==null||result==null||result.candidate==null)return null;
+        switch(result.status){
+            case AMOUNT_DIFFERENT:case TIME_DIFFERENT:case PARTIAL_REVIEW:case NEEDS_REVIEW:break;
+            default:return null;
+        }
+        Candidate p=result.candidate;
+        if(!"recibido".equals(p.state)||p.origin==null||p.origin==PaymentNotice.Origin.MANUAL||p.origin==PaymentNotice.Origin.UNVERIFIED_SMS||p.bank==null||!p.bank.label.equals(BankEngine.bankName(r.receiver))||p.reference==null)return null;
+        BankEngine.Comparison original=BankEngine.compareDetails(r,p.payment());
+        if(result.status!=Status.PARTIAL_REVIEW)return original;
+        List<BankEngine.Check> checks=new ArrayList<>(original.checks);
+        BankEngine.Check ref=checks.get(2);
+        // Suffix matches are explicitly partial, not exact or a rejection of every other field.
+        if(ref.status==BankEngine.Status.DIFFERENT&&r.reference!=null&&Math.min(r.reference.length(),p.reference.length())>=8
+                &&(r.reference.endsWith(p.reference)||p.reference.endsWith(r.reference)))
+            checks.set(2,new BankEngine.Check(ref.label,ref.receipt,ref.sms,BankEngine.Status.PARTIAL));
+        return new BankEngine.Comparison(checks);
+    }
     private static boolean within(long at,Candidate p,long window){long t=PaymentNotice.transactionTime(p.date,p.time);return t>=0&&Math.abs(t-at)<=window;}
 }

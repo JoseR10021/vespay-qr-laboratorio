@@ -1,4 +1,4 @@
-# CuadraYA 0.31.0 — piloto Venezuela: configuración sencilla
+# CuadraYA 0.32.0 — piloto Venezuela: comparación detallada
 
 Android nativo Java 17 (base existente), minSdk 26, targetSdk 35, CameraX y ML Kit OCR.
 Paquete ve.cobrolab.app. No se conecta a entidades bancarias, no mueve dinero
@@ -49,6 +49,11 @@ receptor reconocido en OCR, fecha/hora dentro de la ventana (15 minutos por
 defecto) y ausencia de contradicción de teléfono si ambos lo tienen. Una
 referencia parcial de ocho o más dígitos se presenta para revisión, nunca
 consume automáticamente. El importe diferente o conflicto no confirma.
+Cada comparación automática muestra los seis criterios, ambos valores
+independientes y su estado. Si existe un aviso recibido de origen reconocido
+pero no conciliable (importe, tiempo, referencia parcial o teléfono), se
+muestra el detalle sin consumir ni registrar una conciliación. Si falta un
+aviso comparable, no se inventan los datos ni se dibuja una coincidencia.
 La hora se interpreta en America/Caracas. Los avisos manuales nunca se usan
 como origen automático; se guardan sus datos solo si el historial está activo.
 

@@ -35,6 +35,7 @@ public class MainActivity extends Activity {
     private android.graphics.Bitmap receiptPreview;
     private ReceiptFraming.Frame receiptFrame;
     private BankEngine.Comparison comparisonSnapshot;
+    private ResultSummary comparisonSummary;
     private BankEngine.Receipt comparedReceipt;
     private Dialog viewerDialog, zoomDialog, keyboardPasteDialog, bankNoticeDialog;
     private TextView amount, reference, date, proofTime, receiverBank, originBank, payerPhone, manualSms;
@@ -291,7 +292,7 @@ public class MainActivity extends Activity {
         }
     }
     private void invalidateComparison(){
-        comparisonSnapshot=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(NOTICE);}
+        comparisonSnapshot=null;comparisonSummary=null;comparedReceipt=null;if(verdict!=null){verdict.setVisibility(View.VISIBLE);verdict.setTextColor(NOTICE);}
         if(resultRows!=null)resultRows.removeAllViews();refreshViewerButtons();dismissViewer();
     }
     private void goToSmsStep(){
@@ -416,6 +417,7 @@ public class MainActivity extends Activity {
         if(automaticResult){Toast.makeText(this,"Este aviso ya fue conciliado. Inicia una nueva comparación.",Toast.LENGTH_SHORT).show();return false;}
         if(autoChecking){Toast.makeText(this,"Espera a que termine la búsqueda local.",Toast.LENGTH_SHORT).show();return false;}
         autoTicket++;manualThisReceipt=true;
+        clearAutomaticReview();
         if(automaticStatus!=null){if(sourceReviewForReceipt)automaticMessage("! Origen no verificado. Comprueba el movimiento en el banco antes de aceptar.",NOTICE);else automaticStatus.setVisibility(View.GONE);}
         return true;
     }
@@ -433,6 +435,7 @@ public class MainActivity extends Activity {
     }
     private void startAutomatic(){
         if(!CaptureSettings.enabled(this)||manualThisReceipt||!canAdvanceSms()||automaticResult||autoChecking||currentSms!=null)return;
+        clearAutomaticReview();
         int ticket=++autoTicket;autoDeadline=SystemClock.elapsedRealtime()+15000;
         automaticMessage("Buscando pago recibido…",BRAND);
         automaticAttempt(ticket,imageSequence,currentReceipt,selected);
@@ -447,6 +450,13 @@ public class MainActivity extends Activity {
         PaymentRepository.get(this).match(receipt,bank,res->runOnUiThread(()->{
             if(ticket!=autoTicket||seq!=imageSequence||isFinishing()||isDestroyed())return;
             autoChecking=false;setManualButtons(true);
+            // Review details only when a single, trusted, received candidate is available.
+            // No currentSms, ledger consume, history record or automaticResult flag for rejects.
+            if(res.status!=PaymentMatcher.Status.MATCH&&res.status!=PaymentMatcher.Status.ALREADY_USED){
+                BankEngine.Comparison review=PaymentMatcher.reviewDetails(receipt,res);
+                if(review!=null)displayComparison(receipt,review,ResultSummary.fromAutomaticReview(review,res.status));
+                else clearAutomaticReview();
+            }
             switch(res.status){
                 case MATCH:
                     automaticResult=true;sourceReviewForReceipt=false;currentSms=res.candidate.payment();setManualButtons(false);
@@ -454,7 +464,7 @@ public class MainActivity extends Activity {
                     automaticMessage("✓ COINCIDENCIA DE AVISO: referencia exacta, monto exacto y fecha/hora dentro de la ventana configurada. Verifica los fondos en tu banco.",MATCH);
                     showStep(3);compareWhenReady();if(!activityResumed)CaptureSettings.alertLateMatch(this);break;
                 case ALREADY_USED:
-                    duplicateReceipt=true;receiptBlocked=true;readDecision=ReceiptReadGuard.Decision.DUPLICATE;
+                    clearAutomaticReview();duplicateReceipt=true;receiptBlocked=true;readDecision=ReceiptReadGuard.Decision.DUPLICATE;
                     ocrState.setText("Referencia ya utilizada. No puedes pasar al paso 3.");showStep(2);break;
                 case NOT_FOUND:
                     if(SystemClock.elapsedRealtime()<autoDeadline){
@@ -470,6 +480,7 @@ public class MainActivity extends Activity {
                     if(SystemClock.elapsedRealtime()<autoDeadline)autoHandler.postDelayed(()->automaticAttempt(ticket,seq,receipt,bank),3000);
                     break;
                 case PARTIAL_REVIEW:automaticMessage("Referencia parcial encontrada. Comprueba el aviso original; no se concilia automáticamente.",NOTICE);break;
+                case NEEDS_REVIEW:automaticMessage("! DATOS POR REVISAR · No se concilió el aviso. Verifica los datos en tu banco.",DUPLICATE_RED);break;
                 case SOURCE_CONFLICT:case AMBIGUOUS:automaticMessage("! Avisos contradictorios o múltiples. Comprueba el banco.",DUPLICATE_RED);break;
                 default:automaticMessage("No se pudo conciliar automáticamente. Revisa los datos o usa el SMS manual.",NOTICE);
             }
@@ -1258,10 +1269,17 @@ public class MainActivity extends Activity {
         BankEngine.Payment sms=analyze();
         if(sms==null){verdict.setText("No hay mensaje de pago reconocido para comparar.");return;}
         BankEngine.Comparison comparison=automaticResult?PaymentMatcher.acceptedDetails(receipt,sms):BankEngine.compareDetails(receipt,sms);
-        comparisonSnapshot=comparison;comparedReceipt=receipt;
         ResultSummary summary=automaticResult?ResultSummary.fromAutomatic(comparison):sourceReviewForReceipt?ResultSummary.fromReview(comparison):ResultSummary.from(comparison);
         if(historyEnabled())history.record(selected,receipt,summary);
         if(!automaticResult&&!sourceReviewForReceipt&&comparison.basicMatches()&&!comparison.different())PaymentRepository.get(this).manualCompared(sms,historyEnabled());
+        displayComparison(receipt,comparison,summary);
+    }
+    private void clearAutomaticReview(){
+        if(comparisonSummary!=null&&comparisonSummary.tone==ResultSummary.Tone.AUTOMATIC_REVIEW)invalidateComparison();
+    }
+    private void displayComparison(BankEngine.Receipt receipt,BankEngine.Comparison comparison,ResultSummary summary){
+        invalidateComparison();
+        comparisonSnapshot=comparison;comparedReceipt=receipt;comparisonSummary=summary;
         resultRows.addView(new ResultCard(this,summary),new LinearLayout.LayoutParams(-1,-2));
         verdict.setVisibility(View.GONE);
         refreshViewerButtons();
@@ -1323,9 +1341,9 @@ public class MainActivity extends Activity {
         panel.addView(button("Ampliar imagen",false,()->showZoom()));
         ScrollView details=new ScrollView(this);details.setFillViewport(false);
         LinearLayout content=new LinearLayout(this);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(9),0,dp(9));
-        if(comparisonSnapshot!=null&&comparedReceipt!=null){
-            content.addView(txt("Comparación con el SMS",18,INK,true));
-            content.addView(new ResultCard(this,(automaticResult?ResultSummary.fromAutomatic(comparisonSnapshot):sourceReviewForReceipt?ResultSummary.fromReview(comparisonSnapshot):ResultSummary.from(comparisonSnapshot))),new LinearLayout.LayoutParams(-1,-2));
+        if(comparisonSnapshot!=null&&comparedReceipt!=null&&comparisonSummary!=null){
+            content.addView(txt("Comparación con el aviso del banco",18,INK,true));
+            content.addView(new ResultCard(this,comparisonSummary),new LinearLayout.LayoutParams(-1,-2));
             TextView payerNote=txt("Banco del pagador (informativo): "+present(comparedReceipt.origin,false)+". No debe coincidir necesariamente con tu banco.",13,MUTED,false);
             payerNote.setPadding(0,dp(9),0,0);content.addView(payerNote);
         }else content.addView(txt("Todavía no hay una comparación. Busca y selecciona el SMS del pago.",14,MUTED,false));

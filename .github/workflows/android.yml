@@ -1,7 +1,7 @@
 name: Compilar CuadraYA Android
 on:
   push:
-    branches: [main, qa/cuadraya-0.31.0-venezuela]
+    branches: [main, qa/cuadraya-0.32.0-detalle]
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,14 +54,14 @@ jobs:
             grep -q 'image/\*' /tmp/manifest.txt
             grep -q 'text/plain' /tmp/manifest.txt
             "$tools/aapt" dump badging "$APK" > /tmp/badging.txt
-            grep -Fq "package: name='ve.cobrolab.app' versionCode='31'" /tmp/badging.txt
+            grep -Fq "package: name='ve.cobrolab.app' versionCode='32'" /tmp/badging.txt
             cp /tmp/permisos.txt "entrega/permisos-$flavor.txt"
-            cp "$APK" "entrega/CuadraYA-0.31.0-$flavor-debug.apk"
+            cp "$APK" "entrega/CuadraYA-0.32.0-$flavor-debug.apk"
             release="app/build/outputs/apk/$flavor/release/app-$flavor-release-unsigned.apk"
             test -s "$release"
             "$tools/aapt" dump xmltree "$release" AndroidManifest.xml > /tmp/release.txt
             if grep -E 'android:debuggable.*0xffffffff' /tmp/release.txt; then exit 1; fi
-            cp "$release" "entrega/CuadraYA-0.31.0-$flavor-release-unsigned.apk"
+            cp "$release" "entrega/CuadraYA-0.32.0-$flavor-release-unsigned.apk"
           done
           cp README.md entrega/
           cp "$tools/lib/apksigner.jar" entrega/apksigner.jar
@@ -70,9 +70,9 @@ jobs:
       - name: Guardar modo manual QA
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.31.0-manual-QA
+          name: CuadraYA-0.32.0-manual-QA
           path: |
-            entrega/CuadraYA-0.31.0-manual-debug.apk
+            entrega/CuadraYA-0.32.0-manual-debug.apk
             entrega/apksigner.jar
             entrega/README.md
             entrega/permisos-manual.txt
@@ -81,9 +81,9 @@ jobs:
       - name: Guardar modo automatico QA (distribucion autorizada)
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.31.0-automatic-QA
+          name: CuadraYA-0.32.0-automatic-QA
           path: |
-            entrega/CuadraYA-0.31.0-automatic-debug.apk
+            entrega/CuadraYA-0.32.0-automatic-debug.apk
             entrega/apksigner.jar
             entrega/README.md
             entrega/permisos-automatic.txt
@@ -92,7 +92,7 @@ jobs:
       - name: Guardar candidatos release y variante SMS de revision
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.31.0-release-review
+          name: CuadraYA-0.32.0-release-review
           path: |
             entrega/*release-unsigned.apk
             entrega/*smsReview-debug.apk
@@ -105,6 +105,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: CuadraYA-0.31.0-tests
+          name: CuadraYA-0.32.0-tests
           path: app/build/test-results/
           retention-days: 7
